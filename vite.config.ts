@@ -87,17 +87,17 @@ function dualPreviewDevPlugin(): Plugin {
   <div class="grid">
     <div class="phone">
       <div class="label">
-        <span>左机（小汤）· 127.0.0.3:5173</span>
+        <span>左机（小汤）· 127.0.0.5:5173</span>
         <button onclick="document.getElementById('f1').src=document.getElementById('f1').src">刷新</button>
       </div>
-      <iframe id="f1" src="http://127.0.0.3:5173/"></iframe>
+      <iframe id="f1" src="http://127.0.0.5:5173/"></iframe>
     </div>
     <div class="phone">
       <div class="label">
-        <span>右机（小甜）· 127.0.0.4:5173</span>
+        <span>右机（小甜）· 127.0.0.6:5173</span>
         <button onclick="document.getElementById('f2').src=document.getElementById('f2').src">刷新</button>
       </div>
-      <iframe id="f2" src="http://127.0.0.4:5173/"></iframe>
+      <iframe id="f2" src="http://127.0.0.6:5173/"></iframe>
     </div>
   </div>
 </body>
