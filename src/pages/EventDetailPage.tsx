@@ -268,7 +268,7 @@ export function EventDetailPage({
           <section aria-label="照片记录" className="space-y-4">
             <div className="flex items-center gap-2.5 px-1">
               <span className="text-[13.5px] font-extrabold text-[#4B362A]">
-                照片记录（{allMediaIds.length} 张）
+                照片记录 · {allMediaIds.length} 张
               </span>
               <WavyRule color="#DEC7AE" className="h-[9px] flex-1" />
             </div>
@@ -354,7 +354,7 @@ export function EventDetailPage({
                           type="button"
                           onClick={() => setPendingDeleteNoteId(mid)}
                           aria-label={`删除第 ${idx + 1} 张照片备注`}
-                          title="清空备注（保留照片）"
+                          title="清空备注"
                           className="absolute right-2.5 top-2 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#FAF1E4] text-[#9A8170] transition hover:bg-[#FDECE8] hover:text-[#C84A3E]"
                         >
                           <Trash2 className="h-3 w-3" />

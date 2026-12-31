@@ -289,7 +289,7 @@ export function BannerAnniversaryModal({
                   : 'bg-[#FFFDF9] text-[#7D6658]'
               }`}
             >
-              纪念日（已经 xx 天）
+              纪念日 · 已经几天
             </button>
             <button
               type="button"
@@ -300,7 +300,7 @@ export function BannerAnniversaryModal({
                   : 'bg-[#FFFDF9] text-[#7D6658]'
               }`}
             >
-              倒数日（还有 xx 天）
+              倒数日 · 还有几天
             </button>
           </div>
 

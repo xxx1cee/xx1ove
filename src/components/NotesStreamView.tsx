@@ -727,7 +727,7 @@ export function NotesStreamView({
 
                 {confirmRemoveEditPhoto && (
                   <div className="mt-2.5 flex items-center justify-between gap-2 rounded-[12px] border border-[#E7B5AC] bg-[#FDECE8] px-3 py-2 text-[11.5px] font-bold text-[#8E3F35]">
-                    <span>确定只删除照片？（文字保留）</span>
+                    <span>确定只删照片？文字会保留</span>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"

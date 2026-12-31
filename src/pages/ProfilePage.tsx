@@ -110,7 +110,7 @@ export function ProfilePage({
     try {
       const res = await exportBackupZip();
       showToast(
-        `备份完成：${res.filename}（${formatByteSize(res.sizeBytes)}，${res.mediaCount} 张图，耗时 ${(res.elapsedMs / 1000).toFixed(1)}s）`,
+        `备份完成：${formatByteSize(res.sizeBytes)} · ${res.mediaCount} 张图 · ${(res.elapsedMs / 1000).toFixed(1)}s`,
       );
     } catch {
       showToast('导出备份失败，请重试');
@@ -152,7 +152,7 @@ export function ProfilePage({
       setPendingImport(null);
       if (res.mode === 'overwrite') {
         showToast(
-          `覆盖恢复完成：${res.eventsCount} 篇事件、${res.plansCount} 份计划、${res.notesCount} 条随笔、${res.mediaCount} 张图（${(res.elapsedMs / 1000).toFixed(1)}s）`,
+          `覆盖恢复完成：${res.eventsCount} 篇事件、${res.plansCount} 份计划、${res.notesCount} 条随笔、${res.mediaCount} 张图`,
         );
       } else {
         showToast(
@@ -171,7 +171,7 @@ export function ProfilePage({
     if (mode === currentQuality) return;
     await settingsRepo.save({ photoQuality: mode });
     const picked = PHOTO_QUALITY_OPTIONS.find((o) => o.mode === mode);
-    showToast(`照片清晰度已切换为「${picked?.label ?? mode}」（对之后上传的新照片生效）`);
+    showToast(`照片清晰度已切换为「${picked?.label ?? mode}」`);
   };
 
   const handleClearDemo = async () => {
@@ -269,7 +269,7 @@ export function ProfilePage({
           {/* 书架分隔线 + 多手账本切换与新建 */}
           <div className="mb-2.5 mt-4 flex items-center gap-2">
             <span className="text-[12px] font-extrabold text-[#6B5345]">
-              切换手账本（{settings.journals.length}）
+              切换手账本 · {settings.journals.length}
             </span>
             <WavyRule color="#E4D2BE" className="h-[8px] flex-1" />
           </div>
@@ -674,10 +674,10 @@ export function ProfilePage({
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="text-[13.5px] font-black text-[#4B362A]">
-                    智能合并（去重追加）
+                    智能合并
                   </div>
                   <p className="mt-0.5 text-[11.5px] leading-relaxed text-[#70584A]">
-                    保留本机已有内容，把备份包里新增的事件、随笔与照片合进来；完全一样的自动去重只留一份。
+                    保留本机已有内容，合入备份包新增项，相同记录与照片自动去重。
                   </p>
                 </div>
               </button>

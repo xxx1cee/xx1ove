@@ -463,7 +463,7 @@ export function PlansPage({
                 type="text"
                 value={newLocation}
                 onChange={(e) => setNewLocation(e.target.value)}
-                placeholder="地点（选填）"
+                placeholder="地点"
                 className="cookie-input w-full rounded-[14px] px-3.5 py-2 text-[13px] font-bold"
               />
 
@@ -471,7 +471,7 @@ export function PlansPage({
                 rows={2}
                 value={newDescription}
                 onChange={(e) => setNewDescription(e.target.value)}
-                placeholder="计划备忘（选填）"
+                placeholder="计划备忘"
                 className="cookie-input w-full resize-none rounded-[14px] px-3.5 py-2 text-[13px]"
               />
 
@@ -1103,7 +1103,7 @@ export function PlansPage({
 
               <div>
                 <label className="mb-1 block text-[11.5px] font-bold text-[#7D6658]">
-                  地点（选填）
+                  地点
                 </label>
                 <input
                   type="text"
@@ -1116,7 +1116,7 @@ export function PlansPage({
 
               <div>
                 <label className="mb-1 block text-[11.5px] font-bold text-[#7D6658]">
-                  计划备忘（选填）
+                  计划备忘
                 </label>
                 <textarea
                   rows={3}

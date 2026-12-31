@@ -405,7 +405,7 @@ export function EventEditorPage({
         <section className="space-y-3.5">
           <div className="flex items-center gap-2.5 px-1">
             <h2 className="text-[13.5px] font-extrabold text-[#4B362A]">
-              照片记录{mediaIds.length > 0 ? `（${mediaIds.length} 张）` : ''}
+              照片记录{mediaIds.length > 0 ? ` · ${mediaIds.length} 张` : ''}
             </h2>
             <WavyRule color="#DEC7AE" className="h-[9px] flex-1" />
           </div>
@@ -525,7 +525,7 @@ export function EventEditorPage({
                           type="button"
                           onClick={() => setPendingDeleteNoteMediaId(mid)}
                           aria-label={`删除第 ${idx + 1} 张照片备注`}
-                          title="删除这段备注（保留照片）"
+                          title="清空备注"
                           className="absolute right-2.5 top-2 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#FAF1E4] text-[#9A8170] transition hover:bg-[#FDECE8] hover:text-[#C84A3E]"
                         >
                           <Trash2 className="h-3 w-3" />

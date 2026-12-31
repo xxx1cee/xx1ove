@@ -283,7 +283,7 @@ export function LettersView({
                         <span className="inline-flex items-center gap-1 rounded-full border-[1.4px] border-[#DFCAB4] bg-[#FFFDF9]/92 px-3 py-1 text-[11px] font-extrabold text-[#7D5A36]">
                           <Lock className="h-3 w-3 text-[#C87D4B]" />
                           <span className="font-journal-num">
-                            {letter.unlockDate?.replace(/-/g, '.')} 拆封（还有 {waitDays} 天）
+                            {letter.unlockDate?.replace(/-/g, '.')} 拆封 · 还有 {waitDays} 天
                           </span>
                         </span>
                       ) : letter.openedAt ? (
@@ -501,7 +501,7 @@ export function LettersView({
                   maxLength={12}
                   value={toName}
                   onChange={(e) => setToName(e.target.value)}
-                  placeholder="收信人（选填）"
+                  placeholder="收信人"
                   className="cookie-input w-full rounded-[13px] px-3 py-2 text-[12.5px] font-bold"
                 />
                 <input
@@ -509,7 +509,7 @@ export function LettersView({
                   maxLength={12}
                   value={fromName}
                   onChange={(e) => setFromName(e.target.value)}
-                  placeholder="落款（选填）"
+                  placeholder="落款"
                   className="cookie-input w-full rounded-[13px] px-3 py-2 text-[12.5px] font-bold"
                 />
               </div>

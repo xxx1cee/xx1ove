@@ -205,7 +205,7 @@ export async function exportBackupZip(): Promise<BackupExportResult> {
     });
     await Share.share({
       title: '小小手账本地备份',
-      text: `小小手账备份包 (${built.filename})`,
+      text: `小小手账备份包 · ${built.filename}`,
       url: written.uri,
       dialogTitle: '保存或分享小小手账备份包',
     });
