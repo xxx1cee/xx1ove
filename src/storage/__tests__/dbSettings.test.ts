@@ -79,4 +79,29 @@ describe('normalizeSettings & multi-journal compatibility', () => {
     expect(capped.featuredBannerId).toBe('a1');
     expect(capped.language).toBe('en');
   });
+
+  it('preserves journal ownerUserId, ownerNickname, passwordHash, and lockUpdatedAt', () => {
+    const normalized = normalizeSettings({
+      journals: [
+        {
+          id: 'book_secret',
+          name: '秘密日记',
+          icon: 'heart',
+          coverColor: 'peach',
+          passwordHash: 'sha256:abc',
+          ownerUserId: 'usr_a',
+          ownerNickname: '小汤',
+          lockUpdatedAt: 123456789,
+          createdAt: 1000,
+        },
+      ],
+    });
+    expect(normalized.journals[0]).toMatchObject({
+      id: 'book_secret',
+      passwordHash: 'sha256:abc',
+      ownerUserId: 'usr_a',
+      ownerNickname: '小汤',
+      lockUpdatedAt: 123456789,
+    });
+  });
 });

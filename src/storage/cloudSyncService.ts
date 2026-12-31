@@ -214,7 +214,7 @@ function base64ToUint8(b64: string): Uint8Array {
 }
 
 function syncMetaKey(coupleId: string): string {
-  return `xx1ove_sync_state_v3_${coupleId}`;
+  return `xx1ove_sync_state_v4_${coupleId}`;
 }
 
 const PENDING_DELETES_KEY = 'xx1ove_sync_pending_deletes_v1';

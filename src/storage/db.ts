@@ -390,6 +390,10 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
       coverColor: validColor,
       coverMediaId: j.coverMediaId || undefined,
       passwordHash: j.passwordHash || undefined,
+      ownerUserId: j.ownerUserId || undefined,
+      ownerNickname: j.ownerNickname || undefined,
+      lockUpdatedAt:
+        typeof j.lockUpdatedAt === 'number' ? j.lockUpdatedAt : undefined,
       createdAt: typeof j.createdAt === 'number' ? j.createdAt : 0,
     };
   });
