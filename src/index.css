@@ -1,0 +1,351 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #FCF5E8;
+  --bg-desktop: #EFE5D5;
+  --bg-card: #FFFDF8;
+  --bg-subtle: #F7EFE2;
+  --ink: #4B362A;
+  --ink-soft: #63493A;
+  --ink-secondary: #70584A;
+  --ink-muted: #937B6C;
+  --frame-caramel: #C8AD92;
+  --frame-caramel-deep: #B59577;
+  --peach: #FF9A8B;
+  --peach-soft: #FDECE8;
+  --peach-deep: #E26255;
+  --butter: #FFE38D;
+  --butter-soft: #FFF7D6;
+  --mint: #C5E5C6;
+  --mint-soft: #EAF6EA;
+  --sky: #BFE0F7;
+  --sky-soft: #EBF5FC;
+  --biscuit-shadow: #DFCBB5;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-desktop);
+    color: var(--ink);
+    font-family: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font-family: inherit;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: 2.5px solid var(--peach-deep);
+    outline-offset: 2px;
+  }
+}
+
+/* 奶油饼干手账纸底纹 */
+.cream-paper {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(rgba(112, 82, 58, 0.12) 1.2px, transparent 1.2px);
+  background-size: 18px 18px;
+}
+
+/* =========================================================
+   奶油饼干按压按钮系统（保留小按键 Q 弹手感，柔和暖可可描边）
+   ========================================================= */
+.cookie-shell {
+  border: 2.2px solid #8A6E58;
+  box-shadow: 0 10px 0 var(--biscuit-shadow), 0 22px 44px rgba(75, 54, 42, 0.14);
+}
+
+.cookie-card {
+  background-color: var(--bg-card);
+  border: 1.8px solid var(--frame-caramel);
+  box-shadow: 0 4px 0 #E6D3BE, 0 10px 22px rgba(105, 76, 52, 0.08);
+}
+
+.cookie-card-warm {
+  background-color: var(--bg-card);
+  border: 1.8px solid #D4BDA5;
+  box-shadow: 0 3.5px 0 #E9D9C6, 0 6px 14px rgba(105, 76, 52, 0.06);
+}
+
+/* =========================================================
+   4 种随机轮换奶油手账纸卡片边框（告别生硬黑框）
+   ========================================================= */
+.scrapbook-frame-stitch {
+  background-color: #FFFDF9;
+  border: 1.8px solid #C9AE93;
+  box-shadow: 0 4px 0 #E6D3BE, 0 10px 20px rgba(105, 76, 52, 0.07);
+}
+
+.scrapbook-frame-scallop {
+  background-color: #FFFDF9;
+  border: 1.8px solid #D3B39B;
+  box-shadow: 0 4px 0 #EBD7C4, 0 10px 20px rgba(115, 78, 56, 0.07);
+}
+
+.scrapbook-frame-double {
+  background-color: #FAF0DF;
+  border: 1.8px solid #CFAF90;
+  box-shadow: 0 4px 0 #E4CFB6, 0 10px 20px rgba(105, 76, 52, 0.07);
+}
+
+.scrapbook-frame-corners {
+  background-color: #FFFDF9;
+  border: 1.8px solid #C6A98C;
+  box-shadow: 0 4px 0 #E4D0BA, 0 10px 20px rgba(105, 76, 52, 0.07);
+}
+
+/* 奶油调色仪表盘滑块样式 */
+.cream-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 999px;
+  border: 1.5px solid #C9AE93;
+  outline: none;
+  cursor: pointer;
+}
+
+.cream-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #FFFDF9;
+  border: 2px solid #5A4032;
+  box-shadow: 0 2px 0 #DFCBB5;
+  cursor: pointer;
+}
+
+.cream-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #FFFDF9;
+  border: 2px solid #5A4032;
+  box-shadow: 0 2px 0 #DFCBB5;
+  cursor: pointer;
+}
+
+/* 手账饼干小按钮（保留立体按压感，视觉轻盈不黑重） */
+.cookie-btn {
+  border: 1.8px solid #5D4334;
+  box-shadow: 0 3px 0 #5D4334;
+  cursor: pointer;
+  transition: transform 0.11s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.11s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.15s ease;
+}
+
+.cookie-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 #5D4334;
+}
+
+.cookie-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 #5D4334;
+}
+
+.cookie-btn-sm {
+  border: 1.7px solid #5D4334;
+  box-shadow: 0 2.5px 0 #5D4334;
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.15s ease;
+}
+
+.cookie-btn-sm:active:not(:disabled) {
+  transform: translateY(2.5px);
+  box-shadow: 0 0 0 #5D4334;
+}
+
+.cookie-btn-soft {
+  border: 1.6px solid #B99B7F;
+  box-shadow: 0 2px 0 #E4D2BE;
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.15s ease;
+}
+
+.cookie-btn-soft:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 0 0 #E4D2BE;
+}
+
+.cookie-input {
+  background-color: var(--bg-card);
+  border: 1.7px solid #CBB298;
+  color: var(--ink);
+  transition: box-shadow 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.cookie-input:focus {
+  outline: none;
+  border-color: #6B4D3B;
+  box-shadow: 0 0 0 3px rgba(255, 154, 139, 0.35);
+}
+
+/* 底部浮岛阴影 */
+.float-shadow {
+  box-shadow: 0 4px 0 #D8C1A8, 0 12px 26px rgba(92, 66, 48, 0.13);
+}
+
+/* =========================================================
+   三色半透明条纹和纸胶带贴纸（粉白 / 蓝白 / 黄白）
+   ========================================================= */
+.washi-tape {
+  position: absolute;
+  pointer-events: none;
+  z-index: 15;
+  clip-path: polygon(
+    0% 14%,
+    3% 0%,
+    97% 4%,
+    100% 20%,
+    98% 85%,
+    100% 100%,
+    2% 96%,
+    0% 80%
+  );
+  box-shadow: 0 2px 5px rgba(90, 64, 48, 0.12);
+}
+
+/* 粉白斜纹 */
+.washi-peach {
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(255, 156, 142, 0.8),
+    rgba(255, 156, 142, 0.8) 6px,
+    rgba(255, 250, 246, 0.88) 6px,
+    rgba(255, 250, 246, 0.88) 12px
+  );
+}
+
+/* 蓝白斜纹 */
+.washi-sky {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(136, 196, 238, 0.84),
+    rgba(136, 196, 238, 0.84) 6px,
+    rgba(247, 252, 255, 0.9) 6px,
+    rgba(247, 252, 255, 0.9) 12px
+  );
+}
+
+/* 黄白斜纹 */
+.washi-butter {
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(255, 217, 114, 0.86),
+    rgba(255, 217, 114, 0.86) 6px,
+    rgba(255, 253, 241, 0.9) 6px,
+    rgba(255, 253, 241, 0.9) 12px
+  );
+}
+
+/* 兼容保留 */
+.washi-sage {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(155, 198, 160, 0.82),
+    rgba(155, 198, 160, 0.82) 6px,
+    rgba(249, 253, 247, 0.88) 6px,
+    rgba(249, 253, 247, 0.88) 12px
+  );
+}
+
+/* 奶油条纹进度条 */
+.candy-progress-fill {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #FF9A8B,
+    #FF9A8B 7px,
+    #FFB2A5 7px,
+    #FFB2A5 14px
+  );
+}
+
+/* 手账倾斜描边大数字（视觉居中补偿左右间距，避免斜体右侧挤压文字） */
+.journal-tilt-num {
+  display: inline-block;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  padding: 0 4px 0 2px;
+  transform: rotate(-5deg) translateY(-0.5px);
+  color: #FF8370;
+  -webkit-text-stroke: 1.5px #4B362A;
+  paint-order: stroke fill;
+  text-shadow: 1.2px 1.8px 0 #4B362A;
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-tilt-num-butter {
+  display: inline-block;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  padding: 0 4px 0 2px;
+  transform: rotate(-5deg) translateY(-0.5px);
+  color: #FFD15C;
+  -webkit-text-stroke: 1.5px #4B362A;
+  paint-order: stroke fill;
+  text-shadow: 1.2px 1.8px 0 #4B362A;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 圆润数字排版 */
+.font-journal-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeSlideUp 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .cookie-btn,
+  .cookie-btn-sm,
+  .cookie-btn-soft {
+    animation: none !important;
+    transition: none !important;
+  }
+}

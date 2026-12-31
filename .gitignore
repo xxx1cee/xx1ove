@@ -1,0 +1,20 @@
+# Dependencies & build output
+node_modules/
+dist/
+build_ios/
+ipa_staging/
+*.ipa
+*.apk
+
+# Local environment & editors
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+
+# Keystores (never commit signing keys)
+*.jks
+*.keystore
+*.p12
+*.mobileprovision

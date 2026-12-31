@@ -1,0 +1,1303 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>xx1ove · 4 种生动可爱奶油手账风视觉对比</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+        background: #EFE7DB;
+        color: #4A3528;
+        padding: 28px 20px 60px;
+      }
+      .page-header {
+        max-width: 1100px;
+        margin: 0 auto 28px;
+        text-align: center;
+      }
+      .page-header h1 {
+        font-size: 24px;
+        font-weight: 800;
+        color: #3F2D23;
+      }
+      .page-header p {
+        margin-top: 6px;
+        font-size: 13.5px;
+        color: #7D685A;
+      }
+      .showcase-grid {
+        max-width: 1120px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 44px;
+      }
+      .style-block {
+        background: #FFFDF9;
+        border: 1.5px solid #E3D6C5;
+        border-radius: 28px;
+        padding: 24px 26px 28px;
+        box-shadow: 0 12px 30px rgba(84, 58, 38, 0.08);
+      }
+      .style-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 18px;
+      }
+      .style-title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .style-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        font-weight: 800;
+        background: #4A3528;
+        color: #FFFDF9;
+      }
+      .style-title h2 {
+        font-size: 18px;
+        font-weight: 800;
+        color: #3F2D23;
+      }
+      .style-desc {
+        font-size: 13px;
+        color: #7C695C;
+      }
+      .phones-row {
+        display: flex;
+        justify-content: center;
+        gap: 28px;
+        flex-wrap: wrap;
+      }
+      .phone {
+        width: 360px;
+        height: 700px;
+        border-radius: 34px;
+        position: relative;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        flex-shrink: 0;
+      }
+      .phone-body {
+        flex: 1;
+        padding: 14px 14px 76px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      /* 共享的温暖山海与蛋糕 SVG 插画容器 */
+      .art-mountain {
+        background: linear-gradient(180deg, #F4BFA8 0%, #FBE0C4 46%, #FCEFD8 72%, #E1C2AA 100%);
+        position: relative;
+        overflow: hidden;
+      }
+      .art-mountain::before {
+        content: '';
+        position: absolute;
+        width: 110px; height: 110px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(255,250,234,0.98) 0%, rgba(252,199,145,0.55) 55%, transparent 72%);
+        top: 14%; right: 16%;
+      }
+      .art-mountain svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .art-cake {
+        background: linear-gradient(160deg, #F8DFCE 0%, #F1C9B5 60%, #E3AE99 100%);
+        position: relative;
+        overflow: hidden;
+      }
+      .art-cake svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      /* =====================================================================
+         STYLE A: 软萌饼干厚描边立体按键风 (Kawaii Cookie / Soft Neo-Tactile)
+         ===================================================================== */
+      .style-a {
+        background-color: #FCF5E8;
+        background-image: radial-gradient(rgba(75, 54, 42, 0.1) 1.2px, transparent 1.2px);
+        background-size: 18px 18px;
+        border: 3px solid #4B362A;
+        box-shadow: 0 10px 0 #DFCBB5, 0 18px 34px rgba(75, 54, 42, 0.15);
+      }
+      .a-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 11px;
+      }
+      .a-pill-main {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: #FFF9EC;
+        border: 2px solid #4B362A;
+        box-shadow: 0 3px 0 #4B362A;
+        border-radius: 999px;
+        padding: 5px 12px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #4B362A;
+        cursor: pointer;
+        transition: transform 0.1s, box-shadow 0.1s;
+      }
+      .a-pill-main:active { transform: translateY(3px); box-shadow: 0 0 0 #4B362A; }
+      .a-pill-main b { color: #E26255; font-size: 14px; }
+      .a-btn-mini {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        background: #FFE38D;
+        border: 2px solid #4B362A;
+        box-shadow: 0 3px 0 #4B362A;
+        border-radius: 999px;
+        padding: 5px 11px;
+        font-size: 11.5px;
+        font-weight: 800;
+        color: #4B362A;
+        cursor: pointer;
+        transition: transform 0.1s, box-shadow 0.1s;
+      }
+      .a-btn-mini:active { transform: translateY(3px); box-shadow: 0 0 0 #4B362A; }
+      .a-filters {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .a-chip {
+        padding: 5px 13px;
+        border-radius: 12px;
+        font-size: 12px;
+        font-weight: 700;
+        border: 2px solid #4B362A;
+        background: #FFFDF8;
+        color: #5C4436;
+        box-shadow: 0 2.5px 0 #4B362A;
+        cursor: pointer;
+        transition: transform 0.1s, box-shadow 0.1s;
+      }
+      .a-chip:active { transform: translateY(2.5px); box-shadow: 0 0 0 #4B362A; }
+      .a-chip.active {
+        background: #FF9A8B;
+        color: #4B362A;
+      }
+      .a-year-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 10px;
+      }
+      .a-year-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: #C5E5C6;
+        border: 2px solid #4B362A;
+        border-radius: 10px;
+        padding: 3px 10px;
+        font-size: 13px;
+        font-weight: 800;
+        box-shadow: 2px 2px 0 #4B362A;
+      }
+      .a-card {
+        background: #FFFDF8;
+        border: 2.2px solid #4B362A;
+        border-radius: 22px;
+        box-shadow: 0 5px 0 #4B362A;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        height: 356px;
+      }
+      .a-card-photo {
+        height: 68%;
+        border-bottom: 2.2px solid #4B362A;
+        position: relative;
+      }
+      .a-loc-badge {
+        position: absolute;
+        left: 10px; bottom: 10px;
+        background: #FFF9EC;
+        border: 1.8px solid #4B362A;
+        box-shadow: 0 2px 0 #4B362A;
+        border-radius: 999px;
+        padding: 3px 10px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .a-card-info {
+        height: 32%;
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .a-card-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .a-card-title { font-size: 16px; font-weight: 800; color: #3D2B20; }
+      .a-date-tag {
+        background: #FFE596;
+        border: 1.6px solid #4B362A;
+        border-radius: 8px;
+        padding: 2px 7px;
+        font-size: 11px;
+        font-weight: 800;
+        flex-shrink: 0;
+      }
+      .a-card-sub {
+        margin-top: 6px;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: #70584A;
+      }
+      .a-dock {
+        position: absolute;
+        left: 14px; right: 14px; bottom: 12px;
+        background: #FFFDF7;
+        border: 2.2px solid #4B362A;
+        box-shadow: 0 4px 0 #4B362A;
+        border-radius: 20px;
+        padding: 5px;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 4px;
+      }
+      .a-nav-btn {
+        border: 2px solid transparent;
+        background: transparent;
+        border-radius: 13px;
+        padding: 7px 2px;
+        font-size: 11.5px;
+        font-weight: 800;
+        color: #7C6353;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        cursor: pointer;
+      }
+      .a-nav-btn.active {
+        background: #FF9A8B;
+        color: #4B362A;
+        border-color: #4B362A;
+        box-shadow: 0 2px 0 #4B362A;
+      }
+      /* Style A Calendar */
+      .a-cal-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: #FFFDF8;
+        border: 2px solid #4B362A;
+        box-shadow: 0 3px 0 #4B362A;
+        border-radius: 16px;
+        padding: 6px 8px;
+        margin-bottom: 10px;
+      }
+      .a-cal-arrow {
+        width: 28px; height: 28px;
+        border-radius: 10px;
+        border: 1.8px solid #4B362A;
+        background: #FFE596;
+        font-weight: 900;
+        display: flex; align-items: center; justify-content: center;
+        box-shadow: 0 2px 0 #4B362A;
+        cursor: pointer;
+      }
+      .a-cal-ym {
+        font-size: 15px;
+        font-weight: 900;
+        background: #FDECE8;
+        border: 1.8px solid #4B362A;
+        border-radius: 999px;
+        padding: 3px 14px;
+      }
+      .cal-weekdays {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 5px;
+        text-align: center;
+        font-size: 10.5px;
+        font-weight: 800;
+        color: #8C7362;
+        margin-bottom: 5px;
+      }
+      .cal-grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 5px;
+      }
+      .a-day {
+        height: 54px;
+        border-radius: 12px;
+        background: #FFFDF8;
+        border: 1.8px solid #4B362A;
+        box-shadow: 0 2px 0 #DFCBB5;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding-top: 5px;
+        font-size: 12px;
+        font-weight: 800;
+        color: #4B362A;
+      }
+      .a-day.muted { opacity: 0.4; }
+      .a-merged {
+        grid-column: span 3;
+        height: 54px;
+        border-radius: 13px;
+        border: 2.2px solid #4B362A;
+        box-shadow: 0 3px 0 #E26255;
+        position: relative;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        padding-bottom: 4px;
+      }
+      .a-single-evt {
+        height: 54px;
+        border-radius: 12px;
+        border: 2px solid #4B362A;
+        box-shadow: 0 2.5px 0 #4B362A;
+        position: relative;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        padding-bottom: 3px;
+      }
+      .scrim {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(to top, rgba(42,28,20,0.82), rgba(42,28,20,0.2) 55%, transparent);
+      }
+      .evt-dates {
+        position: relative;
+        z-index: 2;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        text-align: center;
+        color: #FFF;
+        font-size: 10px;
+        font-weight: 800;
+      }
+      .evt-dates.one { grid-template-columns: 1fr; }
+      .evt-label {
+        position: relative;
+        z-index: 2;
+        text-align: center;
+        color: #FFF;
+        font-size: 10.5px;
+        font-weight: 800;
+      }
+      .a-preview {
+        margin-top: 12px;
+        flex: 1;
+        background: #FFFDF8;
+        border: 2.2px solid #4B362A;
+        box-shadow: 0 4px 0 #4B362A;
+        border-radius: 20px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .a-cta {
+        width: 100%;
+        border: 2px solid #4B362A;
+        background: #FF9A8B;
+        box-shadow: 0 3px 0 #4B362A;
+        border-radius: 14px;
+        padding: 9px;
+        font-size: 13px;
+        font-weight: 800;
+        color: #4B362A;
+        text-align: center;
+        cursor: pointer;
+      }
+
+      /* =====================================================================
+         STYLE B: 实体和纸胶带 & 拍立得手账本风 (Washi Tape & Polaroid)
+         ===================================================================== */
+      .style-b {
+        background-color: #F7F1E3;
+        background-image:
+          linear-gradient(rgba(164, 141, 114, 0.13) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(164, 141, 114, 0.13) 1px, transparent 1px);
+        background-size: 20px 20px;
+        border: 2px solid #D9C9B2;
+        box-shadow: 0 18px 36px rgba(96, 72, 48, 0.16);
+      }
+      .b-tape {
+        position: absolute;
+        width: 84px;
+        height: 20px;
+        top: -9px;
+        left: 50%;
+        transform: translateX(-50%) rotate(-2.5deg);
+        background: repeating-linear-gradient(
+          45deg,
+          rgba(241, 155, 146, 0.72),
+          rgba(241, 155, 146, 0.72) 6px,
+          rgba(255, 244, 238, 0.72) 6px,
+          rgba(255, 244, 238, 0.72) 12px
+        );
+        clip-path: polygon(0 12%, 4% 0, 96% 4%, 100% 18%, 97% 88%, 99% 100%, 3% 96%, 0 82%);
+        z-index: 5;
+        box-shadow: 0 2px 4px rgba(100, 68, 50, 0.12);
+      }
+      .b-tape.sage {
+        width: 64px;
+        height: 15px;
+        top: -6px;
+        transform: translateX(-50%) rotate(1.8deg);
+        background: repeating-linear-gradient(
+          -45deg,
+          rgba(148, 184, 154, 0.76),
+          rgba(148, 184, 154, 0.76) 5px,
+          rgba(248, 250, 244, 0.76) 5px,
+          rgba(248, 250, 244, 0.76) 10px
+        );
+      }
+      .b-banner {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: #FFFDF7;
+        border: 1.5px dashed #C9A98D;
+        border-radius: 8px;
+        padding: 5px 11px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #5A4336;
+        box-shadow: 2px 2px 0 rgba(186, 156, 128, 0.28);
+        transform: rotate(-0.6deg);
+      }
+      .b-banner b { color: #C95B4E; font-family: Georgia, serif; font-size: 14px; }
+      .b-mini-stamp {
+        background: #FBE9E5;
+        border: 1.5px dashed #D67568;
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 11px;
+        font-weight: 700;
+        color: #B84D40;
+      }
+      .b-tabs {
+        display: flex;
+        gap: 6px;
+        margin: 12px 0 14px;
+      }
+      .b-tab {
+        padding: 4px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        background: #FFFDF7;
+        border: 1.2px solid #D9C9B2;
+        border-radius: 6px 12px 6px 12px;
+        color: #776152;
+      }
+      .b-tab.active {
+        background: #FCE5B0;
+        border-color: #C7A05B;
+        color: #5B411E;
+        box-shadow: 1.5px 2px 0 rgba(176, 136, 70, 0.25);
+      }
+      .b-highlight-head {
+        display: inline-block;
+        font-size: 15px;
+        font-weight: 800;
+        color: #4E392D;
+        background: linear-gradient(transparent 54%, rgba(249, 214, 136, 0.72) 54%);
+        padding: 0 6px 2px;
+        margin-bottom: 14px;
+      }
+      .b-polaroid {
+        position: relative;
+        background: #FFFDF8;
+        border: 1.2px solid #DDD0BC;
+        border-radius: 8px;
+        padding: 10px 10px 14px;
+        box-shadow: 0 8px 18px rgba(96, 72, 48, 0.12), 2px 3px 0 rgba(212, 195, 172, 0.55);
+        transform: rotate(-0.5deg);
+        height: 356px;
+        display: flex;
+        flex-direction: column;
+      }
+      .b-polaroid-photo {
+        height: 70%;
+        border-radius: 4px;
+        overflow: hidden;
+        position: relative;
+      }
+      .b-polaroid-footer {
+        height: 30%;
+        padding: 10px 4px 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .b-postmark {
+        display: inline-flex;
+        align-items: center;
+        border: 1.5px dashed #C87B6C;
+        color: #B45A4B;
+        border-radius: 999px;
+        padding: 1px 8px;
+        font-size: 10.5px;
+        font-family: Georgia, serif;
+        transform: rotate(-3deg);
+      }
+      .b-dock {
+        position: absolute;
+        left: 16px; right: 16px; bottom: 12px;
+        background: #FFFDF7;
+        border: 1.5px dashed #CCB8A0;
+        border-radius: 16px;
+        padding: 6px;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        box-shadow: 0 6px 16px rgba(96, 72, 48, 0.12);
+      }
+      .b-nav {
+        text-align: center;
+        padding: 6px 2px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: #846E5E;
+        border-radius: 10px;
+      }
+      .b-nav.active {
+        background: #FBE9E4;
+        color: #B95043;
+        border: 1px dashed #DC867A;
+      }
+      .b-day {
+        height: 54px;
+        background: #FFFDF7;
+        border: 1px dashed #D7C7B2;
+        border-radius: 8px;
+        padding-top: 5px;
+        text-align: center;
+        font-size: 12px;
+        font-family: Georgia, serif;
+        color: #5A4437;
+      }
+      .b-day.muted { opacity: 0.42; }
+      .b-merged {
+        grid-column: span 3;
+        height: 54px;
+        border-radius: 6px;
+        border: 2px solid #FFFDF7;
+        box-shadow: 0 4px 10px rgba(90, 62, 42, 0.18), 0 0 0 1.2px #D5C1A9;
+        position: relative;
+        overflow: visible;
+      }
+      .b-merged-inner {
+        position: absolute;
+        inset: 0;
+        border-radius: 4px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        padding-bottom: 4px;
+      }
+      .b-preview {
+        margin-top: 14px;
+        flex: 1;
+        background: #FFFDF7;
+        border: 1.5px dashed #CEBBA3;
+        border-radius: 12px;
+        padding: 13px;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        box-shadow: 3px 4px 0 rgba(204, 184, 158, 0.35);
+      }
+      .b-cta {
+        width: 100%;
+        border: 1.5px dashed #C76255;
+        background: #F6A69B;
+        color: #4D241E;
+        font-weight: 700;
+        font-size: 12.5px;
+        padding: 8px;
+        border-radius: 10px;
+        text-align: center;
+      }
+
+      /* =====================================================================
+         STYLE C: 软萌奶油布丁 3D 粘土 Q 弹风 (Claymorphism Pudding UI)
+         ===================================================================== */
+      .style-c {
+        background: linear-gradient(180deg, #FEF9F3 0%, #F8EFE4 100%);
+        border: 4px solid #FFFDFB;
+        box-shadow: 0 22px 44px rgba(154, 114, 86, 0.2), inset 0 2px 6px #FFF;
+      }
+      .c-clay {
+        background: #FFFDF9;
+        border-radius: 22px;
+        box-shadow:
+          0 9px 18px rgba(164, 122, 92, 0.14),
+          inset 0 4px 6px rgba(255, 255, 255, 0.92),
+          inset 0 -4px 8px rgba(204, 168, 138, 0.2);
+      }
+      .c-clay-peach {
+        background: linear-gradient(180deg, #FFA89D 0%, #F08276 100%);
+        color: #FFF;
+        border-radius: 999px;
+        box-shadow:
+          0 8px 16px rgba(226, 114, 100, 0.32),
+          inset 0 4px 6px rgba(255, 232, 226, 0.65),
+          inset 0 -4px 7px rgba(176, 68, 56, 0.25);
+        font-weight: 700;
+      }
+      .c-clay-butter {
+        background: linear-gradient(180deg, #FFECA8 0%, #F7D372 100%);
+        color: #6B4C1A;
+        border-radius: 999px;
+        box-shadow:
+          0 6px 12px rgba(212, 166, 68, 0.25),
+          inset 0 3px 5px rgba(255, 252, 235, 0.8),
+          inset 0 -3px 6px rgba(186, 136, 36, 0.22);
+        font-weight: 700;
+      }
+      .c-card {
+        height: 356px;
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+      }
+      .c-card-photo {
+        height: 69%;
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow: inset 0 2px 6px rgba(255,255,255,0.45), 0 4px 10px rgba(140, 100, 74, 0.12);
+        position: relative;
+      }
+      .c-day {
+        height: 54px;
+        border-radius: 15px;
+        background: #FFFDF9;
+        box-shadow:
+          0 5px 10px rgba(164, 122, 92, 0.12),
+          inset 0 3px 4px rgba(255, 255, 255, 0.95),
+          inset 0 -3px 5px rgba(206, 174, 148, 0.22);
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        padding-top: 6px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #5C463A;
+      }
+      .c-day.muted { opacity: 0.45; }
+      .c-merged {
+        grid-column: span 3;
+        height: 54px;
+        border-radius: 16px;
+        padding: 3px;
+        background: #FFFDF9;
+        box-shadow:
+          0 7px 14px rgba(214, 122, 108, 0.26),
+          inset 0 2px 4px #FFF;
+        position: relative;
+      }
+      .c-merged-inner {
+        height: 100%;
+        width: 100%;
+        border-radius: 13px;
+        overflow: hidden;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        padding-bottom: 4px;
+      }
+      .c-dock {
+        position: absolute;
+        left: 14px; right: 14px; bottom: 12px;
+        border-radius: 26px;
+        padding: 6px;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 4px;
+      }
+
+      /* =====================================================================
+         STYLE D: 日系小动物贴纸 & 票根绘本风 (Kawaii Ticket & Sticker Diary)
+         ===================================================================== */
+      .style-d {
+        background: #FCF7EE;
+        border: 2px solid #EADBC8;
+        box-shadow: 0 20px 40px rgba(114, 82, 58, 0.14);
+      }
+      .d-bear-pill {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: #FFF5F2;
+        border: 1.8px solid #F2B5AD;
+        border-radius: 999px;
+        padding: 6px 13px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #6B423B;
+      }
+      /* 可爱小熊耳朵点缀 */
+      .d-bear-pill::before, .d-bear-pill::after {
+        content: '';
+        position: absolute;
+        top: -6px;
+        width: 10px; height: 10px;
+        border-radius: 50%;
+        background: #FFF5F2;
+        border: 1.8px solid #F2B5AD;
+        z-index: -1;
+      }
+      .d-bear-pill::before { left: 10px; }
+      .d-bear-pill::after { left: 26px; }
+      .d-ticket {
+        position: relative;
+        background: #FFFDF8;
+        border: 1.8px solid #ECDCC9;
+        border-radius: 24px;
+        height: 356px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        box-shadow: 0 8px 20px rgba(140, 102, 74, 0.1);
+      }
+      .d-ticket-photo {
+        height: 67%;
+        position: relative;
+        overflow: hidden;
+      }
+      .d-ticket-sep {
+        position: relative;
+        height: 0;
+        border-top: 2px dashed #E9DAC7;
+      }
+      .d-ticket-sep::before, .d-ticket-sep::after {
+        content: '';
+        position: absolute;
+        top: -9px;
+        width: 18px; height: 18px;
+        border-radius: 50%;
+        background: #FCF7EE;
+        border: 1.8px solid #ECDCC9;
+      }
+      .d-ticket-sep::before { left: -10px; }
+      .d-ticket-sep::after { right: -10px; }
+      .d-sticker-cloud {
+        background: #FFE89E;
+        color: #70511C;
+        border-radius: 14px 18px 14px 6px;
+        padding: 3px 10px;
+        font-size: 11px;
+        font-weight: 800;
+        box-shadow: 0 2px 0 #E9C767;
+      }
+      .d-day {
+        height: 54px;
+        border-radius: 16px 14px 18px 14px;
+        background: #FFFDF8;
+        border: 1.5px solid #EFE2D2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding-top: 5px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #5C4539;
+      }
+      .d-day.muted { opacity: 0.42; }
+      .d-merged {
+        grid-column: span 3;
+        height: 54px;
+        border-radius: 18px;
+        border: 2px solid #F69EA5;
+        box-shadow: 0 4px 0 #F9D2D5;
+        position: relative;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        padding-bottom: 4px;
+      }
+      .d-dock {
+        position: absolute;
+        left: 14px; right: 14px; bottom: 12px;
+        background: #FFFDF8;
+        border: 1.8px solid #ECDCC9;
+        border-radius: 26px;
+        padding: 5px;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        box-shadow: 0 8px 20px rgba(130, 96, 72, 0.12);
+      }
+      .d-nav {
+        display: flex; align-items: center; justify-content: center; gap: 3px;
+        padding: 7px 2px;
+        font-size: 11.5px; font-weight: 700;
+        color: #8C7466;
+        border-radius: 20px;
+      }
+      .d-nav.active {
+        background: #FFE5E7;
+        color: #C95763;
+        box-shadow: 0 2px 0 #F5BCC2;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page-header">
+      <h1>xx1ove · 4 种「去 AI 味、生动可爱奶油手账」视觉方案对比</h1>
+      <p>结合 anthropics/frontend-design 与 ui-ux-pro-max-skill 真实编码呈现，可直接点击感受按钮触感并挑选最心仪的方向（也支持混搭）</p>
+    </div>
+
+    <div class="showcase-grid">
+      <!-- ==================== STYLE A ==================== -->
+      <section class="style-block" id="style-a">
+        <div class="style-meta">
+          <div class="style-title">
+            <span class="style-badge">风格 A</span>
+            <h2>软萌饼干立体按键风（Kawaii Cookie · 实色偏移触感）</h2>
+          </div>
+          <span class="style-desc">暖可可细描边 + 饼干按键立体底座，点下去真有「咔嗒」下压手感，活泼醒目零 AI 味</span>
+        </div>
+
+        <div class="phones-row">
+          <!-- Phone 1: Events -->
+          <div class="phone style-a">
+            <div class="phone-body">
+              <div class="a-top">
+                <button class="a-pill-main">🎂 她的生日还有 <b>11</b> 天</button>
+                <button class="a-btn-mini">✦ 纪念日</button>
+              </div>
+              <div class="a-filters">
+                <button class="a-chip active">全部</button>
+                <button class="a-chip">2027年</button>
+                <button class="a-chip">2026年</button>
+              </div>
+              <div class="a-year-head">
+                <span class="a-year-tag">★ 2026年 · 12月</span>
+                <span style="font-size:11px;font-weight:800;color:#8A6E5C;">2 篇回忆</span>
+              </div>
+              <div class="a-card">
+                <div class="a-card-photo art-mountain">
+                  <svg viewBox="0 0 320 220" preserveAspectRatio="none">
+                    <path d="M0 155 Q80 95 160 135 T320 120 L320 220 L0 220Z" fill="#C99884"/>
+                    <ellipse cx="90" cy="158" rx="75" ry="18" fill="rgba(255,248,238,0.65)"/>
+                    <ellipse cx="220" cy="150" rx="85" ry="20" fill="rgba(255,248,238,0.6)"/>
+                    <path d="M0 178 Q75 135 150 168 T320 158 L320 220 L0 220Z" fill="#6F5347"/>
+                    <path d="M0 200 Q140 178 320 196 L320 220 L0 220Z" fill="#4B362A"/>
+                  </svg>
+                  <span class="a-loc-badge">📍 安徽 · 黄山</span>
+                </div>
+                <div class="a-card-info">
+                  <div class="a-card-row">
+                    <span class="a-card-title">黄山跨年爬山看云海</span>
+                    <span class="a-date-tag">12.29-31</span>
+                  </div>
+                  <p class="a-card-sub">冷到发抖但看到云海泛起橘子色的那一刻，所有疲惫都值了。</p>
+                </div>
+              </div>
+            </div>
+            <div class="a-dock">
+              <div class="a-nav-btn active">📔 手账</div>
+              <div class="a-nav-btn">📅 日历</div>
+              <div class="a-nav-btn">📝 计划</div>
+              <div class="a-nav-btn">🧸 我的</div>
+            </div>
+          </div>
+
+          <!-- Phone 2: Calendar -->
+          <div class="phone style-a">
+            <div class="phone-body">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <span style="font-size:17px;font-weight:900;">恋爱日历 ✨</span>
+                <span class="a-btn-mini" style="background:#C5E5C6;">回到今天</span>
+              </div>
+              <div class="a-cal-bar">
+                <span class="a-cal-arrow">‹</span>
+                <span class="a-cal-ym">2026年 12月 ▾</span>
+                <span class="a-cal-arrow">›</span>
+              </div>
+              <div class="cal-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span style="color:#D86153">六</span><span style="color:#D86153">日</span></div>
+              <div class="cal-grid">
+                <div class="a-day">7</div><div class="a-day">8</div><div class="a-day">9</div><div class="a-day">10</div><div class="a-day">11</div><div class="a-day">12</div><div class="a-day">13</div>
+                <div class="a-single-evt art-cake"><div class="scrim"></div><div class="evt-dates one"><span>14</span></div><div class="evt-label">过生日</div></div>
+                <div class="a-day">15</div><div class="a-day">16</div><div class="a-day">17</div><div class="a-day">18</div><div class="a-day">19</div><div class="a-day">20</div>
+                <div class="a-day">21</div><div class="a-day">22</div><div class="a-day">23</div><div class="a-day">24</div><div class="a-day">25</div><div class="a-day">26</div><div class="a-day">27</div>
+                <div class="a-day">28</div>
+                <div class="a-merged art-mountain">
+                  <svg viewBox="0 0 180 60" preserveAspectRatio="none"><path d="M0 42 Q50 22 100 36 T180 30 L180 60 L0 60Z" fill="#7A5A4D"/></svg>
+                  <div class="scrim"></div>
+                  <div class="evt-dates"><span>29</span><span style="color:#FFE596">30</span><span>31</span></div>
+                  <div class="evt-label">爬山</div>
+                </div>
+                <div class="a-day muted">1</div><div class="a-day muted">2</div><div class="a-day muted">3</div>
+              </div>
+              <div class="a-preview">
+                <div style="display:flex;gap:10px;">
+                  <div class="art-mountain" style="width:76px;height:76px;border-radius:14px;border:2px solid #4B362A;flex-shrink:0;"></div>
+                  <div style="min-width:0;flex:1;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+                      <span style="font-size:14px;font-weight:900;">黄山跨年爬山</span>
+                      <span class="a-date-tag">12.29-31</span>
+                    </div>
+                    <p style="margin-top:5px;font-size:12px;color:#6E574A;line-height:1.45;">冷到发抖但看到云海泛起橘子色的那一刻，所有疲惫都值了。</p>
+                  </div>
+                </div>
+                <div class="a-cta">翻开这篇手账详情 ✦</div>
+              </div>
+            </div>
+            <div class="a-dock">
+              <div class="a-nav-btn">📔 手账</div>
+              <div class="a-nav-btn active">📅 日历</div>
+              <div class="a-nav-btn">📝 计划</div>
+              <div class="a-nav-btn">🧸 我的</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== STYLE B ==================== -->
+      <section class="style-block" id="style-b">
+        <div class="style-meta">
+          <div class="style-title">
+            <span class="style-badge" style="background:#8F624A;">风格 B</span>
+            <h2>实体和纸胶带 &amp; 拍立得手账本风（Washi Tape Scrapbook）</h2>
+          </div>
+          <span class="style-desc">方格纸底纹 + 贴斜的和纸胶带 + 拍立得白边相纸 + 荧光笔标题 + 邮戳印章，最还原真实手账本</span>
+        </div>
+
+        <div class="phones-row">
+          <div class="phone style-b">
+            <div class="phone-body">
+              <div class="a-top">
+                <span class="b-banner">🎂 她的生日还有 <b>11</b> 天</span>
+                <span class="b-mini-stamp">✦ 纪念日</span>
+              </div>
+              <div class="b-tabs">
+                <span class="b-tab active">全部</span>
+                <span class="b-tab">2027年</span>
+                <span class="b-tab">2026年</span>
+              </div>
+              <div><span class="b-highlight-head">2026年 · 12月</span></div>
+              <div class="b-polaroid">
+                <div class="b-tape"></div>
+                <div class="b-polaroid-photo art-mountain">
+                  <svg viewBox="0 0 320 220" preserveAspectRatio="none">
+                    <path d="M0 155 Q80 95 160 135 T320 120 L320 220 L0 220Z" fill="#C99884"/>
+                    <ellipse cx="90" cy="158" rx="75" ry="18" fill="rgba(255,248,238,0.65)"/>
+                    <ellipse cx="220" cy="150" rx="85" ry="20" fill="rgba(255,248,238,0.6)"/>
+                    <path d="M0 178 Q75 135 150 168 T320 158 L320 220 L0 220Z" fill="#6F5347"/>
+                  </svg>
+                </div>
+                <div class="b-polaroid-footer">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span style="font-size:15.5px;font-weight:700;color:#473429;">黄山跨年爬山看云海</span>
+                    <span class="b-postmark">12.29-31</span>
+                  </div>
+                  <p style="margin-top:6px;font-size:12px;color:#7C6657;line-height:1.5;">冷到发抖但看到云海泛起橘子色的那一刻，所有疲惫都值了。</p>
+                </div>
+              </div>
+            </div>
+            <div class="b-dock">
+              <div class="b-nav active">手账</div>
+              <div class="b-nav">日历</div>
+              <div class="b-nav">计划</div>
+              <div class="b-nav">我的</div>
+            </div>
+          </div>
+
+          <div class="phone style-b">
+            <div class="phone-body">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <span class="b-highlight-head" style="margin:0;">恋爱日历</span>
+                <span class="b-mini-stamp" style="background:#EDF4EE;border-color:#8BA990;color:#4C6952;">回到今天</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;background:#FFFDF7;border:1.5px dashed #CEBBA3;border-radius:10px;padding:7px 12px;margin-bottom:10px;">
+                <span>‹</span>
+                <span style="font-family:Georgia,serif;font-weight:700;font-size:15px;">2026年 <span style="color:#C95B4E">12</span>月 ▾</span>
+                <span>›</span>
+              </div>
+              <div class="cal-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span style="color:#C95B4E">六</span><span style="color:#C95B4E">日</span></div>
+              <div class="cal-grid">
+                <div class="b-day">7</div><div class="b-day">8</div><div class="b-day">9</div><div class="b-day">10</div><div class="b-day">11</div><div class="b-day">12</div><div class="b-day">13</div>
+                <div style="height:54px;border-radius:6px;border:2px solid #FFFDF7;box-shadow:0 3px 8px rgba(96,72,48,0.16);position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:3px;" class="art-cake">
+                  <div class="scrim"></div><div class="evt-dates one"><span>14</span></div><div class="evt-label">过生日</div>
+                </div>
+                <div class="b-day">15</div><div class="b-day">16</div><div class="b-day">17</div><div class="b-day">18</div><div class="b-day">19</div><div class="b-day">20</div>
+                <div class="b-day">21</div><div class="b-day">22</div><div class="b-day">23</div><div class="b-day">24</div><div class="b-day">25</div><div class="b-day">26</div><div class="b-day">27</div>
+                <div class="b-day">28</div>
+                <div class="b-merged">
+                  <div class="b-tape sage"></div>
+                  <div class="b-merged-inner art-mountain">
+                    <svg viewBox="0 0 180 60" preserveAspectRatio="none"><path d="M0 42 Q50 22 100 36 T180 30 L180 60 L0 60Z" fill="#7A5A4D"/></svg>
+                    <div class="scrim"></div>
+                    <div class="evt-dates"><span>29</span><span style="color:#FFE596">30</span><span>31</span></div>
+                    <div class="evt-label">爬山</div>
+                  </div>
+                </div>
+                <div class="b-day muted">1</div><div class="b-day muted">2</div><div class="b-day muted">3</div>
+              </div>
+              <div class="b-preview">
+                <div class="b-tape" style="width:56px;height:14px;top:-7px;left:22%;"></div>
+                <div style="display:flex;gap:10px;">
+                  <div class="art-mountain" style="width:78px;height:78px;border-radius:4px;border:3px solid #FFFDF8;box-shadow:0 3px 8px rgba(90,62,42,0.16);flex-shrink:0;"></div>
+                  <div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                      <span style="font-size:14.5px;font-weight:700;">黄山跨年爬山</span>
+                      <span class="b-postmark">12.29-31</span>
+                    </div>
+                    <p style="margin-top:6px;font-size:12px;color:#786254;line-height:1.5;">冷到发抖但看到云海泛起橘子色的那一刻，所有疲惫都值了。</p>
+                  </div>
+                </div>
+                <div class="b-cta">翻看完整手账记录 ✉</div>
+              </div>
+            </div>
+            <div class="b-dock">
+              <div class="b-nav">手账</div>
+              <div class="b-nav active">日历</div>
+              <div class="b-nav">计划</div>
+              <div class="b-nav">我的</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== STYLE C ==================== -->
+      <section class="style-block" id="style-c">
+        <div class="style-meta">
+          <div class="style-title">
+            <span class="style-badge" style="background:#E9877C;">风格 C</span>
+            <h2>软萌奶油布丁 3D 粘土 Q 弹风（Claymorphism Pudding UI）</h2>
+          </div>
+          <span class="style-desc">蓬松 3D 棉花糖凸起卡片 + 顶部柔光高光 + Q 弹软糖按钮，像一块块软乎乎的小布丁</span>
+        </div>
+
+        <div class="phones-row">
+          <div class="phone style-c">
+            <div class="phone-body">
+              <div class="a-top">
+                <span class="c-clay" style="padding:6px 13px;font-size:12px;font-weight:700;border-radius:999px;">🎂 她的生日还有 <span style="color:#E76F63;font-size:14px;">11</span> 天</span>
+                <span class="c-clay-butter" style="padding:6px 12px;font-size:11.5px;">✦ 纪念日</span>
+              </div>
+              <div style="display:flex;gap:8px;margin-bottom:14px;">
+                <span class="c-clay-peach" style="padding:6px 14px;font-size:12px;">全部</span>
+                <span class="c-clay" style="padding:6px 13px;font-size:12px;font-weight:600;border-radius:999px;color:#7D6659;">2027年</span>
+                <span class="c-clay" style="padding:6px 13px;font-size:12px;font-weight:600;border-radius:999px;color:#7D6659;">2026年</span>
+              </div>
+              <div style="font-size:14.5px;font-weight:800;color:#5D463A;margin:0 0 10px 4px;">2026年 · 12月</div>
+              <div class="c-clay c-card">
+                <div class="c-card-photo art-mountain">
+                  <svg viewBox="0 0 320 220" preserveAspectRatio="none">
+                    <path d="M0 155 Q80 95 160 135 T320 120 L320 220 L0 220Z" fill="#C99884"/>
+                    <ellipse cx="90" cy="158" rx="75" ry="18" fill="rgba(255,248,238,0.65)"/>
+                    <ellipse cx="220" cy="150" rx="85" ry="20" fill="rgba(255,248,238,0.6)"/>
+                    <path d="M0 178 Q75 135 150 168 T320 158 L320 220 L0 220Z" fill="#6F5347"/>
+                  </svg>
+                </div>
+                <div style="height:31%;padding:10px 6px 2px;display:flex;flex-direction:column;justify-content:center;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span style="font-size:15.5px;font-weight:800;color:#4A372F;">黄山跨年爬山看云海</span>
+                    <span class="c-clay-butter" style="padding:3px 9px;font-size:10.5px;">12.29-31</span>
+                  </div>
+                  <p style="margin-top:6px;font-size:12px;color:#836D60;line-height:1.45;">冷到发抖但看到云海泛起橘子色的那一刻，所有疲惫都值了。</p>
+                </div>
+              </div>
+            </div>
+            <div class="c-clay c-dock">
+              <div class="c-clay-peach" style="padding:8px 2px;text-align:center;font-size:11.5px;">手账</div>
+              <div style="padding:8px 2px;text-align:center;font-size:11.5px;font-weight:700;color:#8D7567;">日历</div>
+              <div style="padding:8px 2px;text-align:center;font-size:11.5px;font-weight:700;color:#8D7567;">计划</div>
+              <div style="padding:8px 2px;text-align:center;font-size:11.5px;font-weight:700;color:#8D7567;">我的</div>
+            </div>
+          </div>
+
+          <div class="phone style-c">
+            <div class="phone-body">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <span style="font-size:17px;font-weight:800;color:#4A372F;">恋爱日历</span>
+                <span class="c-clay" style="padding:5px 12px;border-radius:999px;font-size:11.5px;font-weight:700;color:#E76F63;">回到今天</span>
+              </div>
+              <div class="c-clay" style="display:flex;justify-content:space-between;align-items:center;padding:7px 12px;border-radius:999px;margin-bottom:10px;">
+                <span style="font-weight:800;color:#8A7264;">‹</span>
+                <span style="font-weight:800;font-size:15px;">2026年 <span style="color:#E76F63;">12</span>月 ▾</span>
+                <span style="font-weight:800;color:#8A7264;">›</span>
+              </div>
+              <div class="cal-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span style="color:#E76F63">六</span><span style="color:#E76F63">日</span></div>
+              <div class="cal-grid">
+                <div class="c-day">7</div><div class="c-day">8</div><div class="c-day">9</div><div class="c-day">10</div><div class="c-day">11</div><div class="c-day">12</div><div class="c-day">13</div>
+                <div class="c-merged" style="grid-column:span 1;"><div class="c-merged-inner art-cake"><div class="scrim"></div><div class="evt-dates one"><span>14</span></div><div class="evt-label">过生日</div></div></div>
+                <div class="c-day">15</div><div class="c-day">16</div><div class="c-day">17</div><div class="c-day">18</div><div class="c-day">19</div><div class="c-day">20</div>
+                <div class="c-day">21</div><div class="c-day">22</div><div class="c-day">23</div><div class="c-day">24</div><div class="c-day">25</div><div class="c-day">26</div><div class="c-day">27</div>
+                <div class="c-day">28</div>
+                <div class="c-merged">
+                  <div class="c-merged-inner art-mountain">
+                    <svg viewBox="0 0 180 60" preserveAspectRatio="none"><path d="M0 42 Q50 22 100 36 T180 30 L180 60 L0 60Z" fill="#7A5A4D"/></svg>
+                    <div class="scrim"></div>
+                    <div class="evt-dates"><span>29</span><span style="color:#FFE596">30</span><span>31</span></div>
+                    <div class="evt-label">爬山</div>
+                  </div>
+                </div>
+                <div class="c-day muted">1</div><div class="c-day muted">2</div><div class="c-day muted">3</div>
+              </div>
+              <div class="c-clay" style="margin-top:12px;flex:1;padding:13px;display:flex;flex-direction:column;justify-content:space-between;">
+                <div style="display:flex;gap:11px;">
+                  <div class="art-mountain" style="width:76px;height:76px;border-radius:18px;flex-shrink:0;box-shadow:0 6px 12px rgba(140,98,72,0.18);"></div>
+                  <div>
+                    <div style="font-size:14.5px;font-weight:800;color:#4A372F;">黄山跨年爬山看云海</div>
+                    <p style="margin-top:5px;font-size:12px;color:#826C5F;line-height:1.45;">冷到发抖但看到云海泛起橘子色的那一刻，所有疲惫都值了。</p>
+                  </div>
+                </div>
+                <div class="c-clay-peach" style="padding:9px;text-align:center;font-size:13px;">查看完整手账 ✨</div>
+              </div>
+            </div>
+            <div class="c-clay c-dock">
+              <div style="padding:8px 2px;text-align:center;font-size:11.5px;font-weight:700;color:#8D7567;">手账</div>
+              <div class="c-clay-peach" style="padding:8px 2px;text-align:center;font-size:11.5px;">日历</div>
+              <div style="padding:8px 2px;text-align:center;font-size:11.5px;font-weight:700;color:#8D7567;">计划</div>
+              <div style="padding:8px 2px;text-align:center;font-size:11.5px;font-weight:700;color:#8D7567;">我的</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== STYLE D ==================== -->
+      <section class="style-block" id="style-d">
+        <div class="style-meta">
+          <div class="style-title">
+            <span class="style-badge" style="background:#E68390;">风格 D</span>
+            <h2>日系小动物耳朵 &amp; 纪念票根绘本风（Kawaii Ticket &amp; Sticker）</h2>
+          </div>
+          <span class="style-desc">小熊耳朵徽章 + 旅游票根缺口虚线大卡片 + 不规则云朵贴纸标签，俏皮可爱、少女治愈感拉满</span>
+        </div>
+
+        <div class="phones-row">
+          <div class="phone style-d">
+            <div class="phone-body">
+              <div class="a-top" style="padding-top:4px;">
+                <span class="d-bear-pill">🎂 她的生日还有 <b style="color:#D85D6A;font-size:14px;">11</b> 天</span>
+                <span class="d-sticker-cloud">☁ 纪念日</span>
+              </div>
+              <div style="display:flex;gap:7px;margin-bottom:13px;">
+                <span style="padding:5px 13px;border-radius:16px 16px 16px 6px;background:#F58B97;color:#FFF;font-size:12px;font-weight:700;box-shadow:0 2.5px 0 #DF6B79;">全部</span>
+                <span style="padding:5px 12px;border-radius:16px;background:#FFFDF8;border:1.5px solid #ECDCC9;color:#7C665A;font-size:12px;font-weight:700;">2027年</span>
+                <span style="padding:5px 12px;border-radius:16px;background:#FFFDF8;border:1.5px solid #ECDCC9;color:#7C665A;font-size:12px;font-weight:700;">2026年</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;">
+                <span style="font-size:15px;">🌸</span>
+                <span style="font-size:14.5px;font-weight:800;color:#523E35;">2026年 · 12月</span>
+              </div>
+              <div class="d-ticket">
+                <div class="d-ticket-photo art-mountain">
+                  <svg viewBox="0 0 320 220" preserveAspectRatio="none">
+                    <path d="M0 155 Q80 95 160 135 T320 120 L320 220 L0 220Z" fill="#C99884"/>
+                    <ellipse cx="90" cy="158" rx="75" ry="18" fill="rgba(255,248,238,0.65)"/>
+                    <ellipse cx="220" cy="150" rx="85" ry="20" fill="rgba(255,248,238,0.6)"/>
+                    <path d="M0 178 Q75 135 150 168 T320 158 L320 220 L0 220Z" fill="#6F5347"/>
+                  </svg>
+                  <span style="position:absolute;top:10px;right:10px;background:#FFF5D6;color:#7B571E;border:1.5px solid #F3D179;border-radius:999px;padding:2px 9px;font-size:10.5px;font-weight:800;">✦ 回忆票根</span>
+                </div>
+                <div class="d-ticket-sep"></div>
+                <div style="height:33%;padding:12px 15px;display:flex;flex-direction:column;justify-content:center;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span style="font-size:15.5px;font-weight:800;color:#4D382F;">黄山跨年爬山看云海</span>
+                    <span style="background:#E6F5EC;color:#44765A;border-radius:10px;padding:2px 8px;font-size:11px;font-weight:800;">12.29-31</span>
+                  </div>
+                  <p style="margin-top:6px;font-size:12px;color:#826C60;line-height:1.45;">冷到发抖但看到云海泛起橘子色的那一刻，所有疲惫都值了。</p>
+                </div>
+              </div>
+            </div>
+            <div class="d-dock">
+              <div class="d-nav active">🍓 手账</div>
+              <div class="d-nav">☁ 日历</div>
+              <div class="d-nav">🌟 计划</div>
+              <div class="d-nav">🐻 我的</div>
+            </div>
+          </div>
+
+          <div class="phone style-d">
+            <div class="phone-body">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <span style="font-size:17px;font-weight:800;color:#523E35;">恋爱日历 ☁</span>
+                <span class="d-sticker-cloud" style="background:#E6F5EC;color:#44765A;box-shadow:0 2px 0 #B6DEC6;">回到今天</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;background:#FFFDF8;border:1.8px solid #F0DFCC;border-radius:999px;padding:6px 12px;margin-bottom:10px;">
+                <span style="color:#E68390;font-weight:900;">‹</span>
+                <span style="font-weight:800;font-size:15px;">2026年 <span style="color:#E26E7B;">12</span>月 ▾</span>
+                <span style="color:#E68390;font-weight:900;">›</span>
+              </div>
+              <div class="cal-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span style="color:#E26E7B">六</span><span style="color:#E26E7B">日</span></div>
+              <div class="cal-grid">
+                <div class="d-day">7</div><div class="d-day">8</div><div class="d-day">9</div><div class="d-day">10</div><div class="d-day">11</div><div class="d-day">12</div><div class="d-day">13</div>
+                <div class="d-merged" style="grid-column:span 1;border-color:#F6BE84;box-shadow:0 3px 0 #FBE1BE;" class="art-cake"><div class="art-cake" style="position:absolute;inset:0;"></div><div class="scrim"></div><div class="evt-dates one"><span>14</span></div><div class="evt-label">过生日</div></div>
+                <div class="d-day">15</div><div class="d-day">16</div><div class="d-day">17</div><div class="d-day">18</div><div class="d-day">19</div><div class="d-day">20</div>
+                <div class="d-day">21</div><div class="d-day">22</div><div class="d-day">23</div><div class="d-day">24</div><div class="d-day">25</div><div class="d-day">26</div><div class="d-day">27</div>
+                <div class="d-day">28</div>
+                <div class="d-merged art-mountain">
+                  <svg viewBox="0 0 180 60" preserveAspectRatio="none"><path d="M0 42 Q50 22 100 36 T180 30 L180 60 L0 60Z" fill="#7A5A4D"/></svg>
+                  <div class="scrim"></div>
+                  <div class="evt-dates"><span>29</span><span style="color:#FFE596">30</span><span>31</span></div>
+                  <div class="evt-label">爬山</div>
+                </div>
+                <div class="d-day muted">1</div><div class="d-day muted">2</div><div class="d-day muted">3</div>
+              </div>
+              <div class="d-ticket" style="height:auto;flex:1;margin-top:12px;">
+                <div style="padding:12px 14px;display:flex;gap:10px;flex:1;">
+                  <div class="art-mountain" style="width:74px;height:74px;border-radius:16px;flex-shrink:0;"></div>
+                  <div>
+                    <div style="font-size:14.5px;font-weight:800;color:#4D382F;">黄山跨年爬山</div>
+                    <p style="margin-top:5px;font-size:12px;color:#826C60;line-height:1.45;">冷到发抖但看到云海泛起橘子色的那一刻，所有疲惫都值了。</p>
+                  </div>
+                </div>
+                <div class="d-ticket-sep"></div>
+                <div style="padding:10px 14px;">
+                  <div style="background:#F58B97;color:#FFF;box-shadow:0 3px 0 #DC6876;border-radius:16px;padding:8px;text-align:center;font-size:13px;font-weight:800;">查看这篇回忆票根 🌸</div>
+                </div>
+              </div>
+            </div>
+            <div class="d-dock">
+              <div class="d-nav">🍓 手账</div>
+              <div class="d-nav active">☁ 日历</div>
+              <div class="d-nav">🌟 计划</div>
+              <div class="d-nav">🐻 我的</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </body>
+</html>

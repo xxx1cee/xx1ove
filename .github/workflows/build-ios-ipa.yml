@@ -1,0 +1,80 @@
+name: Build iOS Unsigned IPA (小小手账)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-ios-ipa:
+    name: Build Unsigned IPA on macOS
+    runs-on: macos-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Sync Capacitor iOS & install CocoaPods
+        run: npx cap sync ios
+
+      - name: Build unsigned Release App (.app) with Xcode
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build_ios \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            clean build
+
+      - name: Package xiaoxiaoshouzhang-unsigned.ipa
+        run: |
+          set -euo pipefail
+          APP_PATH="build_ios/Build/Products/Release-iphoneos/App.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "App.app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf ipa_staging xiaoxiaoshouzhang-unsigned.ipa
+          mkdir -p ipa_staging/Payload
+          cp -R "$APP_PATH" ipa_staging/Payload/
+          (cd ipa_staging && zip -qry "../xiaoxiaoshouzhang-unsigned.ipa" Payload)
+          ls -lh xiaoxiaoshouzhang-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xiaoxiaoshouzhang-unsigned-ipa
+          path: xiaoxiaoshouzhang-unsigned.ipa
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Write build summary
+        run: |
+          {
+            echo "## 小小手账 iOS 未签名安装包构建完成"
+            echo ""
+            echo "- 在页面下方 **Artifacts** 区域点击 \`xiaoxiaoshouzhang-unsigned-ipa\` 下载压缩包并解压得到 \`xiaoxiaoshouzhang-unsigned.ipa\`。"
+            echo "- 打开电脑上的 **iloader**，点击「导入 IPA」选中该文件即可签名并安装到 iPhone。"
+          } >> "$GITHUB_STEP_SUMMARY"
