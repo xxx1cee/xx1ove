@@ -494,7 +494,7 @@ export function App() {
       if (document.visibilityState === 'visible') {
         void triggerCoupleSync();
       }
-    }, 12000);
+    }, 25000);
 
     return () => {
       window.removeEventListener('focus', onFocusOrVisible);

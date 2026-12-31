@@ -311,8 +311,10 @@ interface SharedCoupleMeta {
 }
 
 function buildSharedMetaSignature(meta: Omit<SharedCoupleMeta, 'updatedAt'>): string {
+  const sortedJournals = [...meta.journals].sort((a, b) => a.id.localeCompare(b.id));
+  const sortedAnns = [...meta.anniversaries].sort((a, b) => a.id.localeCompare(b.id));
   return JSON.stringify({
-    journals: meta.journals.map((j) => ({
+    journals: sortedJournals.map((j) => ({
       id: j.id,
       name: j.name,
       icon: j.icon,
@@ -322,7 +324,7 @@ function buildSharedMetaSignature(meta: Omit<SharedCoupleMeta, 'updatedAt'>): st
       ownerUserId: j.ownerUserId ?? null,
       lockUpdatedAt: j.lockUpdatedAt ?? 0,
     })),
-    anniversaries: meta.anniversaries.map((a) => ({
+    anniversaries: sortedAnns.map((a) => ({
       id: a.id,
       label: a.label,
       date: a.date,
@@ -978,21 +980,26 @@ async function executeCoupleRelaySync(
     }
   }
 
-  // 同步多手账本列表、每本密码锁状态、自定义封面与纪念日配置
+  // 同步多手账本列表、每本密码锁状态、自定义封面与纪念日配置（使用确定性时间戳，杜绝轮询重复推送）
+  let normalizedLocalBooks = false;
   const normalizedJournalsForPush: JournalBook[] = latestSettings.journals.map((j) => {
     const needsMyOwner =
       (!j.ownerUserId || j.ownerUserId === 'local_me') &&
       (j.id !== 'journal_default' || Boolean(j.passwordHash));
     if (needsMyOwner) {
+      normalizedLocalBooks = true;
       return {
         ...j,
         ownerUserId: myUserId,
         ownerNickname: myNickname,
-        lockUpdatedAt: j.lockUpdatedAt ?? (j.passwordHash ? now : undefined),
+        lockUpdatedAt: j.lockUpdatedAt ?? (j.passwordHash ? j.createdAt || 1 : undefined),
       };
     }
     return j;
   });
+  if (normalizedLocalBooks) {
+    await settingsRepo.save({ journals: normalizedJournalsForPush });
+  }
 
   const sharedMetaPayload: SharedCoupleMeta = {
     journals: normalizedJournalsForPush,
