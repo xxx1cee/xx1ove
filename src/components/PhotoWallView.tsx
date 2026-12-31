@@ -1,4 +1,3 @@
-import { ArrowRight, ChevronLeft, ChevronRight, MapPin, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { JournalEvent, QuickNote } from '../types/models';
 import {
@@ -8,6 +7,7 @@ import {
   WavyRule,
 } from './CuteIcons';
 import { EventMediaImage } from './EventMediaImage';
+import { PhotoLightbox } from './PhotoLightbox';
 
 interface PhotoWallItem {
   key: string;
@@ -360,105 +360,26 @@ export function PhotoWallView({
         </div>
       )}
 
-      {/* 大图查看弹层（支持一键跳回所属事件） */}
+      {/* 手机端全屏原图 / 相纸框大图查看（支持左右滑切图、双指缩放与跳回事件） */}
       {activeItem && viewerIndex !== null && (
-        <div
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#2A1F18]/88 px-4 py-6 backdrop-blur-sm"
-          onClick={() => setViewerIndex(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="照片回忆大图查看"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="animate-fade-up w-full max-w-[380px] rounded-[24px] border-[2px] border-[#DFCAB4] bg-[#FFFDF9] p-3 pb-4 shadow-2xl"
-          >
-            <div className="mb-2 flex items-center justify-between px-1">
-              <span className="font-journal-num text-[12px] font-extrabold text-[#7D6658]">
-                {activeItem.dateStr.replace(/-/g, '.')} · {viewerIndex + 1}/{filteredItems.length}
-              </span>
-              <button
-                type="button"
-                onClick={() => setViewerIndex(null)}
-                aria-label="关闭大图"
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[#FAF1E4] text-[#4B362A]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="relative overflow-hidden rounded-[16px] bg-[#F5EBDC]">
-              <EventMediaImage
-                mediaId={activeItem.mediaId}
-                variant="full"
-                alt={activeItem.title}
-                className="max-h-[54vh] min-h-[220px] w-full bg-[#2B2019] object-contain"
-                compactFallback
-              />
-
-              {filteredItems.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setViewerIndex(
-                        (viewerIndex - 1 + filteredItems.length) % filteredItems.length,
-                      )
-                    }
-                    aria-label="上一张"
-                    className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-[#FFFDF9]/90 text-[#4B362A] shadow"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setViewerIndex((viewerIndex + 1) % filteredItems.length)
-                    }
-                    aria-label="下一张"
-                    className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-[#FFFDF9]/90 text-[#4B362A] shadow"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </>
-              )}
-            </div>
-
-            <div className="mt-3 space-y-2 px-1">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="text-[14px] font-black text-[#4B362A]">
-                    {activeItem.title}
-                  </div>
-                  <p className="mt-0.5 text-[12.5px] leading-relaxed text-[#70584A]">
-                    {activeItem.caption}
-                  </p>
-                </div>
-                {activeItem.location && (
-                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#FFF9EC] px-2 py-0.5 text-[10.5px] font-bold text-[#7D6658]">
-                    <MapPin className="h-3 w-3 text-[#E26255]" />
-                    <span>{activeItem.location}</span>
-                  </span>
-                )}
-              </div>
-
-              {activeItem.eventId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetId = activeItem.eventId!;
-                    setViewerIndex(null);
-                    onOpenEventDetail(targetId);
-                  }}
-                  className="cookie-btn-sm mt-1 flex w-full items-center justify-center gap-1 rounded-full bg-[#FFA495] py-2 text-[12.5px] font-extrabold text-[#4B362A]"
-                >
-                  <span>翻开这篇手账</span>
-                  <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.6} />
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+        <PhotoLightbox
+          mediaIds={filteredItems.map((it) => it.mediaId)}
+          currentIndex={viewerIndex}
+          titles={filteredItems.map((it) =>
+            it.location ? `${it.title} · ${it.location}` : it.title,
+          )}
+          captions={filteredItems.map((it) => it.caption)}
+          dates={filteredItems.map((it) => it.dateStr.replace(/-/g, '.'))}
+          actionLabel={activeItem.eventId ? '翻开手账' : undefined}
+          onAction={(idx) => {
+            const targetId = filteredItems[idx]?.eventId;
+            if (!targetId) return;
+            setViewerIndex(null);
+            onOpenEventDetail(targetId);
+          }}
+          onIndexChange={setViewerIndex}
+          onClose={() => setViewerIndex(null)}
+        />
       )}
     </div>
   );

@@ -1,13 +1,16 @@
-import { Camera, Check, Plus, Trash2, X } from 'lucide-react';
+import { Camera, Check, Edit3, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ANNIVERSARY_COLORS,
+  cleanupOrphanMedia,
   createId,
   getAnniversaryColorPreset,
 } from '../storage/db';
 import { saveImageBlob } from '../storage/mediaService';
 import type { AnniversaryColorKey, QuickNote } from '../types/models';
+import { getTodayStr } from '../utils/dateUtils';
 import { CookieColorPicker } from './CookieColorPicker';
+import { CookieDatePicker } from './CookieDatePicker';
 import { ScrapbookCard, WASHI_TRIO, WashiTape } from './CuteIcons';
 import { EventMediaImage } from './EventMediaImage';
 import { PhotoLightbox } from './PhotoLightbox';
@@ -43,6 +46,26 @@ function getNoteYearMonth(ts: number): { year: string; monthKey: string; month: 
   };
 }
 
+function timestampToDateStr(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function applyDateStrToTimestamp(dateStr: string, originalTs: number): number {
+  const m = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return originalTs;
+  const orig = new Date(originalTs);
+  const next = new Date(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    orig.getHours(),
+    orig.getMinutes(),
+    orig.getSeconds(),
+  );
+  return Number.isNaN(next.getTime()) ? originalTs : next.getTime();
+}
+
 export function NotesStreamView({
   notes,
   activeJournalId,
@@ -60,10 +83,24 @@ export function NotesStreamView({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [lightboxMediaId, setLightboxMediaId] = useState<string | null>(null);
+  const [lightboxCaption, setLightboxCaption] = useState<string>('');
   const [pendingDeleteNote, setPendingDeleteNote] = useState<QuickNote | null>(null);
 
+  // 编辑已有随笔弹层状态
+  const [editingNote, setEditingNote] = useState<QuickNote | null>(null);
+  const [editContent, setEditContent] = useState('');
+  const [editMood, setEditMood] = useState('🧋');
+  const [editPaperColor, setEditPaperColor] = useState<AnniversaryColorKey>('butter');
+  const [editDateStr, setEditDateStr] = useState(getTodayStr());
+  const [editPhotoMediaId, setEditPhotoMediaId] = useState<string | undefined>(undefined);
+  const [editUploading, setEditUploading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [confirmRemoveEditPhoto, setConfirmRemoveEditPhoto] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const editFileInputRef = useRef<HTMLInputElement | null>(null);
   const selectedPreset = getAnniversaryColorPreset(paperColor);
+  const editSelectedPreset = getAnniversaryColorPreset(editPaperColor);
 
   // 与事件页、照片墙完全一致的「年份 → 月份」时间筛选结构
   const yearGroups = useMemo(() => {
@@ -125,7 +162,7 @@ export function NotesStreamView({
   }, [notes, selectedYear, selectedMonth]);
 
   const handleUploadPhoto = async (file: File | undefined) => {
-    if (!file || !file.type.startsWith('image/')) return;
+    if (!file || (file.type && !file.type.startsWith('image/'))) return;
     setUploading(true);
     try {
       const asset = await saveImageBlob(file);
@@ -133,6 +170,54 @@ export function NotesStreamView({
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const openEditNoteModal = (note: QuickNote) => {
+    setEditingNote(note);
+    setEditContent(note.content);
+    setEditMood(note.mood ?? '🧋');
+    setEditPaperColor(note.paperColor ?? 'butter');
+    setEditDateStr(timestampToDateStr(note.createdAt));
+    setEditPhotoMediaId(note.photoMediaId);
+    setConfirmRemoveEditPhoto(false);
+  };
+
+  const handleUploadEditPhoto = async (file: File | undefined) => {
+    if (!file || (file.type && !file.type.startsWith('image/'))) return;
+    setEditUploading(true);
+    try {
+      const asset = await saveImageBlob(file);
+      setEditPhotoMediaId(asset.id);
+    } finally {
+      setEditUploading(false);
+      if (editFileInputRef.current) editFileInputRef.current.value = '';
+    }
+  };
+
+  const handleSaveEditNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingNote) return;
+    const clean = editContent.trim();
+    if (!clean && !editPhotoMediaId) return;
+    setEditSaving(true);
+    const oldPhotoId = editingNote.photoMediaId;
+    try {
+      await onSaveNote({
+        ...editingNote,
+        content: clean,
+        mood: editMood,
+        paperColor: editPaperColor,
+        photoMediaId: editPhotoMediaId,
+        createdAt: applyDateStrToTimestamp(editDateStr, editingNote.createdAt),
+        updatedAt: Date.now(),
+      });
+      if (oldPhotoId && oldPhotoId !== editPhotoMediaId) {
+        await cleanupOrphanMedia([oldPhotoId]);
+      }
+      setEditingNote(null);
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -341,22 +426,34 @@ export function NotesStreamView({
                   onChange={(e) => handleUploadPhoto(e.target.files?.[0])}
                 />
                 {photoMediaId ? (
-                  <div className="relative h-11 w-11 overflow-hidden rounded-[12px] border-[1.6px] border-[#C9AE93] bg-[#FFFDF9] p-0.5">
-                    <div className="h-full w-full overflow-hidden rounded-[8px]">
-                      <EventMediaImage
-                        mediaId={photoMediaId}
-                        variant="thumb"
-                        alt="随笔附图"
-                        compactFallback
-                      />
+                  <div className="flex items-center gap-2">
+                    <div className="relative h-11 w-11 overflow-hidden rounded-[12px] border-[1.6px] border-[#C9AE93] bg-[#FFFDF9] p-0.5">
+                      <div className="h-full w-full overflow-hidden rounded-[8px]">
+                        <EventMediaImage
+                          mediaId={photoMediaId}
+                          variant="thumb"
+                          alt="随笔附图"
+                          compactFallback
+                        />
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      disabled={uploading}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="cookie-btn-soft inline-flex items-center gap-1 rounded-full bg-[#FFFDF9] px-2.5 py-1 text-[11px] font-extrabold text-[#6B5345]"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${uploading ? 'animate-spin' : ''}`} />
+                      <span>换图</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setPhotoMediaId(undefined)}
                       aria-label="移除附图"
-                      className="absolute -right-1 -top-1 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-[#C9AE93] bg-[#FFFDF9] text-[#5A4032]"
+                      className="cookie-btn-soft inline-flex items-center gap-0.5 rounded-full bg-[#FDECE8] px-2.5 py-1 text-[11px] font-extrabold text-[#C84A3E]"
                     >
-                      <X className="h-2.5 w-2.5" />
+                      <Trash2 className="h-3 w-3" />
+                      <span>删图</span>
                     </button>
                   </div>
                 ) : (
@@ -438,20 +535,33 @@ export function NotesStreamView({
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setPendingDeleteNote(note)}
-                      aria-label="删除这条随笔"
-                      className="flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-full bg-[#FFFDF9]/75 text-[#8F7668] transition hover:bg-[#FFFDF9] hover:text-[#E26255]"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditNoteModal(note)}
+                        aria-label="编辑这条随笔"
+                        className="flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-full bg-[#FFFDF9]/80 text-[#7A6152] transition hover:bg-[#FFE38D] hover:text-[#4B362A]"
+                      >
+                        <Edit3 className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingDeleteNote(note)}
+                        aria-label="删除这条随笔"
+                        className="flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-full bg-[#FFFDF9]/80 text-[#8F7668] transition hover:bg-[#FDECE8] hover:text-[#E26255]"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
                   </div>
 
                   {note.photoMediaId && (
                     <button
                       type="button"
-                      onClick={() => setLightboxMediaId(note.photoMediaId!)}
+                      onClick={() => {
+                        setLightboxCaption(note.content);
+                        setLightboxMediaId(note.photoMediaId!);
+                      }}
                       className="mb-2.5 block w-full cursor-pointer overflow-hidden rounded-[15px] border-[1.6px] border-[#FFFDF9] bg-[#FFFDF9] p-1 shadow-[0_2px_6px_rgba(90,64,50,0.12)]"
                     >
                       <div className="w-full overflow-hidden rounded-[11px] bg-[#F5EBDC]">
@@ -478,6 +588,190 @@ export function NotesStreamView({
         </div>
       )}
 
+      {/* 编辑已有随笔弹层（可修改文字、日期、心情、颜色、换图或单独删图） */}
+      {editingNote && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#33241B]/48 backdrop-blur-[2px] sm:items-center sm:p-4"
+          onClick={() => setEditingNote(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="编辑随笔便利贴"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="cookie-card animate-fade-up max-h-[88dvh] w-full max-w-[420px] overflow-y-auto rounded-t-[28px] p-5 pb-safe sm:rounded-[28px]"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-[16px] font-black text-[#4B362A]">
+                编辑随笔便利贴
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingNote(null)}
+                aria-label="关闭编辑"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FAF1E4] text-[#4B362A]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditNote} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-[11.5px] font-extrabold text-[#7D6658]">
+                  记录日期
+                </label>
+                <CookieDatePicker
+                  value={editDateStr}
+                  ariaLabel="选择随笔日期"
+                  onChange={setEditDateStr}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11.5px] font-extrabold text-[#7D6658]">
+                  随笔文字
+                </label>
+                <textarea
+                  rows={4}
+                  value={editContent}
+                  onChange={(e) => setEditContent(e.target.value)}
+                  placeholder="写点什么吧"
+                  style={{ backgroundColor: editSelectedPreset.bg }}
+                  className="w-full resize-none rounded-[15px] border-[1.6px] border-[#DFCAB4] px-3.5 py-2.5 text-[13.5px] font-medium leading-relaxed text-[#4B362A] placeholder-[#9B8575] outline-none focus:border-[#5A4032]"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {MOOD_EMOJIS.map((ic) => (
+                  <button
+                    key={ic}
+                    type="button"
+                    onClick={() => setEditMood(ic)}
+                    className={`flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] text-[15px] transition ${
+                      editMood === ic
+                        ? 'border-[#5A4032] bg-[#FFE38D] shadow-[0_2px_0_#5A4032]'
+                        : 'border-[#E5D3BE] bg-[#FFFDF9]'
+                    }`}
+                  >
+                    {ic}
+                  </button>
+                ))}
+              </div>
+
+              <CookieColorPicker
+                compact
+                value={editPaperColor}
+                resolvedHex={editSelectedPreset.swatch}
+                swatches={ANNIVERSARY_COLORS.map((c) => ({
+                  key: c.key,
+                  label: c.label,
+                  color: c.swatch,
+                }))}
+                minLightness={66}
+                maxLightness={92}
+                onChange={setEditPaperColor}
+              />
+
+              {/* 附图编辑区：支持换图或单独删图（不删文字） */}
+              <div className="rounded-[15px] border border-[#E5D3BE] bg-[#FFF9EC] p-2.5">
+                <input
+                  ref={editFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => handleUploadEditPhoto(e.target.files?.[0])}
+                />
+                {editPhotoMediaId ? (
+                  <div className="flex items-center gap-3">
+                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-[#C9AE93] bg-[#FFFDF9] p-0.5">
+                      <div className="h-full w-full overflow-hidden rounded-[8px]">
+                        <EventMediaImage
+                          mediaId={editPhotoMediaId}
+                          variant="thumb"
+                          alt="随笔附图"
+                          compactFallback
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-1 flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={editUploading}
+                        onClick={() => editFileInputRef.current?.click()}
+                        className="cookie-btn-soft inline-flex items-center gap-1 rounded-full bg-[#FFFDF9] px-3 py-1.5 text-[11.5px] font-extrabold text-[#4B362A]"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${editUploading ? 'animate-spin' : ''}`} />
+                        <span>{editUploading ? '更换中...' : '更换照片'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRemoveEditPhoto(true)}
+                        className="cookie-btn-soft inline-flex items-center gap-1 rounded-full bg-[#FDECE8] px-3 py-1.5 text-[11.5px] font-extrabold text-[#C84A3E]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>删除照片</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={editUploading}
+                    onClick={() => editFileInputRef.current?.click()}
+                    className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-[12px] border-[1.5px] border-dashed border-[#CDB7A0] bg-[#FFFDF9] py-2.5 text-[12px] font-extrabold text-[#6B5345]"
+                  >
+                    <Camera className="h-4 w-4 text-[#E26255]" />
+                    <span>{editUploading ? '正在保存照片...' : '添加一张附图'}</span>
+                  </button>
+                )}
+
+                {confirmRemoveEditPhoto && (
+                  <div className="mt-2.5 flex items-center justify-between gap-2 rounded-[12px] border border-[#E7B5AC] bg-[#FDECE8] px-3 py-2 text-[11.5px] font-bold text-[#8E3F35]">
+                    <span>确定只删除照片？（文字保留）</span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRemoveEditPhoto(false)}
+                        className="rounded-full bg-[#FFFDF9] px-2.5 py-0.5 text-[#6B5345]"
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditPhotoMediaId(undefined);
+                          setConfirmRemoveEditPhoto(false);
+                        }}
+                        className="rounded-full bg-[#E26255] px-2.5 py-0.5 text-white"
+                      >
+                        删图
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingNote(null)}
+                  className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2.5 text-[13px] font-extrabold text-[#6B5345]"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={editSaving || editUploading || (!editContent.trim() && !editPhotoMediaId)}
+                  className="cookie-btn-sm flex-1 rounded-full bg-[#FFA495] py-2.5 text-[13px] font-extrabold text-[#4B362A] disabled:opacity-55"
+                >
+                  {editSaving ? '保存中...' : '保存修改'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* 删除随笔确认弹窗 */}
       {pendingDeleteNote && (
         <div
@@ -494,6 +788,9 @@ export function NotesStreamView({
             <h3 className="text-[15.5px] font-black text-[#4B362A]">
               确定撕掉这张随笔便利贴吗？
             </h3>
+            <p className="mt-1.5 text-[12px] font-medium text-[#7D6658]">
+              若只想换图或删图不删字，可以点卡片右上角的编辑按钮哦。
+            </p>
             <div className="mt-5 flex gap-2.5">
               <button
                 type="button"
@@ -522,6 +819,7 @@ export function NotesStreamView({
         <PhotoLightbox
           mediaIds={[lightboxMediaId]}
           currentIndex={0}
+          captions={lightboxCaption ? [lightboxCaption] : undefined}
           onIndexChange={() => {}}
           onClose={() => setLightboxMediaId(null)}
         />

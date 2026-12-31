@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   ChevronDown,
   Circle,
+  Edit3,
   MapPin,
   Plus,
+  RefreshCw,
   Star,
   Trash2,
   X,
@@ -26,7 +28,7 @@ import { ImeSafeInput, ImeSafeTextarea } from '../components/ImeSafeField';
 import { LettersView } from '../components/LettersView';
 import { PhotoLightbox } from '../components/PhotoLightbox';
 import { StarRating } from '../components/StarRating';
-import { createId } from '../storage/db';
+import { cleanupOrphanMedia, createId } from '../storage/db';
 import { saveImageBlob } from '../storage/mediaService';
 import type {
   ExpectationStatus,
@@ -101,6 +103,20 @@ export function PlansPage({
   const [lightboxMediaId, setLightboxMediaId] = useState<string | null>(null);
   const [uploadingItemId, setUploadingItemId] = useState<string | null>(null);
   const [pendingDeletePlan, setPendingDeletePlan] = useState<LovePlan | null>(null);
+  const [pendingDeleteItem, setPendingDeleteItem] = useState<{
+    plan: LovePlan;
+    item: PlanChecklistItem;
+  } | null>(null);
+  const [pendingDeleteItemPhoto, setPendingDeleteItemPhoto] = useState<{
+    plan: LovePlan;
+    item: PlanChecklistItem;
+  } | null>(null);
+  const [editingPlan, setEditingPlan] = useState<LovePlan | null>(null);
+  const [editPlanTitle, setEditPlanTitle] = useState('');
+  const [editPlanStartDate, setEditPlanStartDate] = useState(getTodayStr());
+  const [editPlanEndDate, setEditPlanEndDate] = useState(getTodayStr());
+  const [editPlanLocation, setEditPlanLocation] = useState('');
+  const [editPlanDesc, setEditPlanDesc] = useState('');
 
   const planRefs = useRef<Record<string, HTMLElement | null>>({});
 
@@ -203,22 +219,60 @@ export function PlansPage({
     itemId: string,
     file: File | undefined,
   ) => {
-    if (!file || !file.type.startsWith('image/')) return;
+    if (!file || (file.type && !file.type.startsWith('image/'))) return;
+    const oldPhotoId = plan.items.find((i) => i.id === itemId)?.photoMediaId;
     setUploadingItemId(itemId);
     try {
       const asset = await saveImageBlob(file);
       await updatePlanItem(plan, itemId, { photoMediaId: asset.id });
+      if (oldPhotoId && oldPhotoId !== asset.id) {
+        await cleanupOrphanMedia([oldPhotoId]);
+      }
     } finally {
       setUploadingItemId(null);
     }
   };
 
+  const openEditPlanModal = (plan: LovePlan) => {
+    setEditingPlan(plan);
+    setEditPlanTitle(plan.title);
+    setEditPlanStartDate(plan.targetStartDate);
+    setEditPlanEndDate(plan.targetEndDate);
+    setEditPlanLocation(plan.location ?? '');
+    setEditPlanDesc(plan.description ?? '');
+  };
+
+  const handleSaveEditPlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPlan) return;
+    const cleanTitle = editPlanTitle.trim();
+    if (!cleanTitle) return;
+    const { startDate, endDate } = normalizeDateRange(
+      editPlanStartDate,
+      editPlanEndDate,
+    );
+    await onSavePlan({
+      ...editingPlan,
+      title: cleanTitle,
+      targetStartDate: startDate,
+      targetEndDate: endDate,
+      location: editPlanLocation.trim() || undefined,
+      description: editPlanDesc.trim() || undefined,
+      updatedAt: Date.now(),
+    });
+    setEditingPlan(null);
+  };
+
   const removePlanItem = async (plan: LovePlan, itemId: string) => {
+    const target = plan.items.find((i) => i.id === itemId);
     await onSavePlan({
       ...plan,
       items: plan.items.filter((i) => i.id !== itemId),
       updatedAt: Date.now(),
     });
+    if (target?.photoMediaId) {
+      await cleanupOrphanMedia([target.photoMediaId]);
+    }
   };
 
   const addInlineItem = async (plan: LovePlan) => {
@@ -627,6 +681,17 @@ export function PlansPage({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
+                              openEditPlanModal(plan);
+                            }}
+                            aria-label={`编辑计划「${plan.title}」`}
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-[1.4px] border-[#E0CEB9] bg-[#FFFDF9]/90 text-[#7A6152] transition hover:border-[#5A4032] hover:bg-[#FFE38D] hover:text-[#4B362A]"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
                               setPendingDeletePlan(plan);
                             }}
                             aria-label={`删除计划「${plan.title}」`}
@@ -725,23 +790,29 @@ export function PlansPage({
                                     )}
                                   </button>
 
-                                  <span
-                                    className={`flex-1 text-[13.5px] font-bold leading-snug ${
+                                  <ImeSafeInput
+                                    value={item.text}
+                                    onCommit={(nextText) => {
+                                      const trimmed = nextText.trim();
+                                      if (trimmed && trimmed !== item.text) {
+                                        updatePlanItem(plan, item.id, { text: trimmed });
+                                      }
+                                    }}
+                                    aria-label="编辑计划项内容"
+                                    className={`min-w-0 flex-1 rounded-lg bg-transparent px-1 py-0.5 text-[13.5px] font-bold leading-snug outline-none transition focus:bg-[#FFF9EC] focus:ring-1 focus:ring-[#D4B89B] ${
                                       item.done
                                         ? 'text-[#877061] line-through decoration-[#C9B5A2] decoration-2'
                                         : 'text-[#4B362A]'
                                     }`}
-                                  >
-                                    {item.text}
-                                  </span>
+                                  />
 
                                   <button
                                     type="button"
-                                    onClick={() => removePlanItem(plan, item.id)}
+                                    onClick={() => setPendingDeleteItem({ plan, item })}
                                     aria-label="删除这项"
                                     className="shrink-0 p-0.5 text-[#B4A090] hover:text-[#E26255]"
                                   >
-                                    <X className="h-3.5 w-3.5" />
+                                    <Trash2 className="h-3.5 w-3.5" />
                                   </button>
                                 </div>
 
@@ -779,38 +850,55 @@ export function PlansPage({
                                 </div>
                               </div>
 
-                              {/* 完成项右侧小图片贴纸 */}
+                              {/* 完成项右侧小图片贴纸（支持看图、换图与确认删图） */}
                               {item.done && (
                                 <div className="shrink-0">
                                   {item.photoMediaId ? (
-                                    <div className="relative h-[58px] w-[58px] rounded-[13px] border-[1.6px] border-[#C9AE93] bg-[#FFFDF9] p-0.5 shadow-[0_2px_0_#E6D3BE]">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setLightboxMediaId(item.photoMediaId!)
-                                        }
-                                        className="h-full w-full cursor-pointer overflow-hidden rounded-[9px]"
-                                        aria-label="查看小图"
-                                      >
-                                        <EventMediaImage
-                                          mediaId={item.photoMediaId}
-                                          variant="thumb"
-                                          alt={item.text}
-                                          compactFallback
+                                    <div className="flex flex-col items-center gap-1">
+                                      <div className="relative h-[58px] w-[58px] rounded-[13px] border-[1.6px] border-[#C9AE93] bg-[#FFFDF9] p-0.5 shadow-[0_2px_0_#E6D3BE]">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setLightboxMediaId(item.photoMediaId!)
+                                          }
+                                          className="h-full w-full cursor-pointer overflow-hidden rounded-[9px]"
+                                          aria-label="查看小图"
+                                        >
+                                          <EventMediaImage
+                                            mediaId={item.photoMediaId}
+                                            variant="thumb"
+                                            alt={item.text}
+                                            compactFallback
+                                          />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setPendingDeleteItemPhoto({ plan, item })
+                                          }
+                                          aria-label="删除小图片"
+                                          className="absolute -right-1 -top-1 flex h-4.5 w-4.5 cursor-pointer items-center justify-center rounded-full border border-[#E7B5AC] bg-[#FDECE8] text-[#C84A3E]"
+                                        >
+                                          <X className="h-2.5 w-2.5" />
+                                        </button>
+                                      </div>
+                                      <label className="inline-flex cursor-pointer items-center gap-0.5 rounded-full border border-[#DFCAB4] bg-[#FFFDF9] px-1.5 py-0.2 text-[9.5px] font-extrabold text-[#7A6152] hover:bg-[#FFE38D]">
+                                        <RefreshCw className={`h-2.5 w-2.5 ${uploadingItemId === item.id ? 'animate-spin' : ''}`} />
+                                        <span>{uploadingItemId === item.id ? '换中' : '换图'}</span>
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          className="hidden"
+                                          onChange={(e) => {
+                                            handleUploadItemPhoto(
+                                              plan,
+                                              item.id,
+                                              e.target.files?.[0],
+                                            );
+                                            e.target.value = '';
+                                          }}
                                         />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          updatePlanItem(plan, item.id, {
-                                            photoMediaId: undefined,
-                                          })
-                                        }
-                                        aria-label="移除小图片"
-                                        className="absolute -right-1 -top-1 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-[#C9AE93] bg-[#FFFDF9] text-[#5A4032]"
-                                      >
-                                        <X className="h-2.5 w-2.5" />
-                                      </button>
+                                      </label>
                                     </div>
                                   ) : (
                                     <label
@@ -945,6 +1033,208 @@ export function PlansPage({
           </>
         )}
       </main>
+
+      {/* 编辑计划基础信息弹层 */}
+      {editingPlan && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#33241B]/48 backdrop-blur-[2px] sm:items-center sm:p-4"
+          onClick={() => setEditingPlan(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="编辑计划信息"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="cookie-card animate-fade-up max-h-[88dvh] w-full max-w-[420px] overflow-y-auto rounded-t-[28px] p-5 pb-safe sm:rounded-[28px]"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-[16px] font-black text-[#4B362A]">
+                编辑计划信息
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingPlan(null)}
+                aria-label="关闭编辑"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FAF1E4] text-[#4B362A]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditPlan} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-[12px] font-extrabold text-[#6B5345]">
+                  计划标题
+                </label>
+                <input
+                  type="text"
+                  value={editPlanTitle}
+                  onChange={(e) => setEditPlanTitle(e.target.value)}
+                  className="cookie-input w-full rounded-[14px] px-3.5 py-2.5 text-[14px] font-bold"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block text-[11.5px] font-bold text-[#7D6658]">
+                    开始日期
+                  </label>
+                  <CookieDatePicker
+                    value={editPlanStartDate}
+                    ariaLabel="选择计划开始日期"
+                    onChange={(val) => {
+                      setEditPlanStartDate(val);
+                      if (editPlanEndDate < val) setEditPlanEndDate(val);
+                    }}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11.5px] font-bold text-[#7D6658]">
+                    结束日期
+                  </label>
+                  <CookieDatePicker
+                    value={editPlanEndDate}
+                    minDate={editPlanStartDate}
+                    ariaLabel="选择计划结束日期"
+                    onChange={setEditPlanEndDate}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11.5px] font-bold text-[#7D6658]">
+                  地点（选填）
+                </label>
+                <input
+                  type="text"
+                  value={editPlanLocation}
+                  onChange={(e) => setEditPlanLocation(e.target.value)}
+                  placeholder="如：莫干山民宿"
+                  className="cookie-input w-full rounded-[14px] px-3.5 py-2 text-[13px] font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11.5px] font-bold text-[#7D6658]">
+                  计划备忘（选填）
+                </label>
+                <textarea
+                  rows={3}
+                  value={editPlanDesc}
+                  onChange={(e) => setEditPlanDesc(e.target.value)}
+                  placeholder="写点什么吧"
+                  className="cookie-input w-full resize-none rounded-[14px] px-3.5 py-2 text-[13px]"
+                />
+              </div>
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingPlan(null)}
+                  className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2.5 text-[13px] font-extrabold text-[#6B5345]"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={!editPlanTitle.trim()}
+                  className="cookie-btn-sm flex-1 rounded-full bg-[#FFA495] py-2.5 text-[13px] font-extrabold text-[#4B362A] disabled:opacity-55"
+                >
+                  保存修改
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 删除单条计划清单项确认弹窗 */}
+      {pendingDeleteItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#33241B]/45 px-6 backdrop-blur-[2px]"
+          onClick={() => setPendingDeleteItem(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="确认删除计划项"
+        >
+          <div
+            className="cookie-card animate-fade-up w-full max-w-[310px] rounded-[24px] p-5 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[15.5px] font-black text-[#4B362A]">
+              确定删除这项计划内容吗？
+            </h3>
+            <p className="mt-1.5 line-clamp-2 text-[12.5px] font-medium text-[#7D6658]">
+              「{pendingDeleteItem.item.text}」
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteItem(null)}
+                className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2 text-[13px] font-extrabold text-[#6B5345]"
+              >
+                先留着
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { plan, item } = pendingDeleteItem;
+                  setPendingDeleteItem(null);
+                  await removePlanItem(plan, item.id);
+                }}
+                className="cookie-btn-sm flex-1 rounded-full bg-[#FFA495] py-2 text-[13px] font-extrabold text-[#4B362A]"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 删除计划项打卡小图确认弹窗 */}
+      {pendingDeleteItemPhoto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#33241B]/45 px-6 backdrop-blur-[2px]"
+          onClick={() => setPendingDeleteItemPhoto(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="确认删除打卡小图"
+        >
+          <div
+            className="cookie-card animate-fade-up w-full max-w-[310px] rounded-[24px] p-5 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[15.5px] font-black text-[#4B362A]">
+              确定删除这张打卡小图吗？
+            </h3>
+            <p className="mt-1.5 text-[12.5px] font-medium text-[#7D6658]">
+              只会移除图片，这条计划的文字与评分会保留。
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteItemPhoto(null)}
+                className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2 text-[13px] font-extrabold text-[#6B5345]"
+              >
+                先留着
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { plan, item } = pendingDeleteItemPhoto;
+                  const oldId = item.photoMediaId;
+                  setPendingDeleteItemPhoto(null);
+                  await updatePlanItem(plan, item.id, { photoMediaId: undefined });
+                  if (oldId) await cleanupOrphanMedia([oldId]);
+                }}
+                className="cookie-btn-sm flex-1 rounded-full bg-[#FFA495] py-2 text-[13px] font-extrabold text-[#4B362A]"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 删除计划确认弹窗 */}
       {pendingDeletePlan && (

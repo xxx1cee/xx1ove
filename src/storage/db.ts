@@ -9,6 +9,7 @@ import type {
   LoveLetter,
   LovePlan,
   MediaAsset,
+  PhotoQualityMode,
   QuickNote,
 } from '../types/models';
 import {
@@ -201,6 +202,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   ],
   journals: [DEFAULT_JOURNAL_BOOK],
   activeJournalId: DEFAULT_JOURNAL_ID,
+  photoQuality: 'balanced',
   hasSeededDemo: false,
 };
 
@@ -279,6 +281,13 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
   const activeJournal =
     journals.find((j) => j.id === raw.activeJournalId) ?? journals[0];
 
+  const validPhotoQuality: PhotoQualityMode =
+    raw.photoQuality === 'original' ||
+    raw.photoQuality === 'compact' ||
+    raw.photoQuality === 'balanced'
+      ? raw.photoQuality
+      : 'balanced';
+
   return {
     ...DEFAULT_SETTINGS,
     ...raw,
@@ -289,6 +298,7 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
     featuredBannerId,
     journals,
     activeJournalId: activeJournal.id,
+    photoQuality: validPhotoQuality,
   };
 }
 
@@ -343,7 +353,7 @@ export function createId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-async function cleanupOrphanMedia(candidateIds: Iterable<string>): Promise<void> {
+export async function cleanupOrphanMedia(candidateIds: Iterable<string>): Promise<void> {
   const candidates = new Set(candidateIds);
   if (candidates.size === 0) return;
   const [remainingEvents, allPlans, allNotes, settingsRow] = await Promise.all([

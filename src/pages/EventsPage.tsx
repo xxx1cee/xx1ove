@@ -70,16 +70,20 @@ export function EventsPage({
   const featuredBanner = useMemo(() => {
     const target =
       settings.anniversaries.find((a) => a.id === settings.featuredBannerId) ??
-      settings.anniversaries[0] ?? {
-        id: 'fallback',
-        label: '在一起',
-        date: settings.loveStartDate,
-        monthDay: settings.loveStartDate.slice(5),
-        mode: 'memorial' as const,
+      settings.anniversaries[0];
+    if (!target) {
+      return {
+        isEmpty: true,
         icon: '💕',
-        color: 'peach' as const,
+        colorPreset: getAnniversaryColorPreset('peach'),
+        prefix: '点击添加纪念日',
+        days: 0,
+        suffix: '',
+        isToday: true,
       };
+    }
     return {
+      isEmpty: false,
       icon: target.icon,
       colorPreset: getAnniversaryColorPreset(target.color),
       ...getAnniversaryBannerDisplay(target),

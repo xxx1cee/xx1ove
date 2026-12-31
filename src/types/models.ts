@@ -1,5 +1,7 @@
 export type ActiveTab = 'events' | 'calendar' | 'plans' | 'profile';
 
+export type PhotoQualityMode = 'balanced' | 'original' | 'compact';
+
 export type ExpectationStatus = 'exceeded' | 'met' | 'regret';
 export type AnniversaryMode = 'memorial' | 'countdown';
 
@@ -52,6 +54,7 @@ export interface MediaAsset {
   height: number;
   mimeType: string;
   size: number;
+  contentHash?: string;
   createdAt: number;
 }
 
@@ -166,5 +169,6 @@ export interface AppSettings {
   anniversaries: AnniversaryItem[];
   journals: JournalBook[];
   activeJournalId: string;
+  photoQuality?: PhotoQualityMode;
   hasSeededDemo: boolean;
 }

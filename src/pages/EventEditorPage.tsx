@@ -4,16 +4,17 @@ import {
   ArrowUp,
   Check,
   ImagePlus,
+  RefreshCw,
   Star,
-  X,
+  Trash2,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { CookieColorPicker } from '../components/CookieColorPicker';
 import { CookieDatePicker } from '../components/CookieDatePicker';
 import { CuteMiniHeart, ScrapbookCard, WavyRule } from '../components/CuteIcons';
 import { EventMediaImage } from '../components/EventMediaImage';
-import { createId, MORANDI_ACCENTS } from '../storage/db';
-import { saveImageBlob } from '../storage/mediaService';
+import { cleanupOrphanMedia, createId, MORANDI_ACCENTS } from '../storage/db';
+import { saveImageBlob, saveImageBlobsBatch } from '../storage/mediaService';
 import type { EventDraft, JournalEvent } from '../types/models';
 import { normalizeDateRange } from '../utils/dateUtils';
 
@@ -53,22 +54,37 @@ export function EventEditorPage({
     initialDraft.accentColor ?? MORANDI_ACCENTS[0],
   );
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
+  const [replacingMediaId, setReplacingMediaId] = useState<string | null>(null);
+  const [pendingDeletePhoto, setPendingDeletePhoto] = useState<{
+    mediaId: string;
+    index: number;
+    hasNote: boolean;
+  } | null>(null);
+  const [alsoDeletePhotoNote, setAlsoDeletePhotoNote] = useState(true);
+  const [pendingDeleteNoteMediaId, setPendingDeleteNoteMediaId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceTargetIdRef = useRef<string | null>(null);
+  const discardedMediaIdsRef = useRef<Set<string>>(new Set());
+  const sessionAddedMediaIdsRef = useRef<Set<string>>(new Set());
 
   const handleFilesSelected = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    const list = Array.from(files);
     setUploading(true);
+    setUploadProgress({ done: 0, total: list.length });
     setErrorMsg('');
     try {
-      const added: string[] = [];
-      for (const file of Array.from(files)) {
-        if (!file.type.startsWith('image/')) continue;
-        const asset = await saveImageBlob(file);
-        added.push(asset.id);
-      }
+      const assets = await saveImageBlobsBatch(list, {
+        concurrency: 3,
+        onProgress: (done, total) => setUploadProgress({ done, total }),
+      });
+      const added = assets.map((a) => a.id);
+      for (const id of added) sessionAddedMediaIdsRef.current.add(id);
       if (added.length > 0) {
         setMediaIds((prev) => [...prev, ...added]);
         setCoverMediaId((prev) => prev ?? added[0]);
@@ -77,11 +93,56 @@ export function EventEditorPage({
       setErrorMsg('有照片读取失败，请换一张常见图片格式试试');
     } finally {
       setUploading(false);
+      setUploadProgress(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
-  const handleRemoveMedia = (targetId: string) => {
+  const handleTriggerReplacePhoto = (targetId: string) => {
+    replaceTargetIdRef.current = targetId;
+    replaceInputRef.current?.click();
+  };
+
+  const handleReplaceFileSelected = async (file: File | undefined) => {
+    const oldId = replaceTargetIdRef.current;
+    if (!file || !oldId) return;
+    setReplacingMediaId(oldId);
+    setErrorMsg('');
+    try {
+      const asset = await saveImageBlob(file);
+      const newId = asset.id;
+      sessionAddedMediaIdsRef.current.add(newId);
+      discardedMediaIdsRef.current.add(oldId);
+      setMediaIds((prev) => prev.map((id) => (id === oldId ? newId : id)));
+      setCoverMediaId((prev) => (prev === oldId ? newId : prev));
+      setPhotoNotes((prev) => {
+        if (!(oldId in prev)) return prev;
+        const copy = { ...prev };
+        copy[newId] = copy[oldId];
+        delete copy[oldId];
+        return copy;
+      });
+    } catch {
+      setErrorMsg('更换照片失败，请换一张常见图片格式试试');
+    } finally {
+      setReplacingMediaId(null);
+      replaceTargetIdRef.current = null;
+      if (replaceInputRef.current) replaceInputRef.current.value = '';
+    }
+  };
+
+  const requestRemoveMedia = (targetId: string, index: number) => {
+    const hasNote = Boolean(photoNotes[targetId]?.trim());
+    setAlsoDeletePhotoNote(true);
+    setPendingDeletePhoto({ mediaId: targetId, index, hasNote });
+  };
+
+  const confirmRemoveMedia = () => {
+    if (!pendingDeletePhoto) return;
+    const { mediaId: targetId, hasNote } = pendingDeletePhoto;
+    const preservedNote = photoNotes[targetId]?.trim() ?? '';
+    discardedMediaIdsRef.current.add(targetId);
+
     setMediaIds((prev) => {
       const next = prev.filter((id) => id !== targetId);
       if (coverMediaId === targetId) {
@@ -94,6 +155,23 @@ export function EventEditorPage({
       delete copy[targetId];
       return copy;
     });
+    if (hasNote && !alsoDeletePhotoNote && preservedNote) {
+      setContent((prev) =>
+        prev.trim() ? `${prev.trim()}\n\n${preservedNote}` : preservedNote,
+      );
+    }
+    setPendingDeletePhoto(null);
+  };
+
+  const confirmClearPhotoNote = () => {
+    if (!pendingDeleteNoteMediaId) return;
+    const targetId = pendingDeleteNoteMediaId;
+    setPhotoNotes((prev) => {
+      const copy = { ...prev };
+      delete copy[targetId];
+      return copy;
+    });
+    setPendingDeleteNoteMediaId(null);
   };
 
   const moveMedia = (index: number, delta: -1 | 1) => {
@@ -149,9 +227,19 @@ export function EventEditorPage({
         updatedAt: now,
       };
       await onSave(event);
+      if (discardedMediaIdsRef.current.size > 0) {
+        await cleanupOrphanMedia(discardedMediaIdsRef.current);
+      }
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleCancelClick = () => {
+    if (sessionAddedMediaIdsRef.current.size > 0) {
+      void cleanupOrphanMedia(sessionAddedMediaIdsRef.current);
+    }
+    onCancel();
   };
 
   return (
@@ -160,7 +248,7 @@ export function EventEditorPage({
       <header className="sticky top-0 z-20 flex items-center justify-between border-b-[1.6px] border-[#DFCAB4] bg-[#FCF5E8]/96 px-4 pb-3 pt-safe backdrop-blur-md">
         <button
           type="button"
-          onClick={onCancel}
+          onClick={handleCancelClick}
           className="cookie-btn-sm flex h-9 w-9 items-center justify-center rounded-full bg-[#FFFDF9] text-[#4B362A]"
           aria-label="取消返回"
         >
@@ -330,11 +418,20 @@ export function EventEditorPage({
             className="hidden"
             onChange={(e) => handleFilesSelected(e.target.files)}
           />
+          <input
+            ref={replaceInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => handleReplaceFileSelected(e.target.files?.[0])}
+          />
 
           {mediaIds.length > 0 && (
             <div className="space-y-5">
               {mediaIds.map((mid, idx) => {
                 const isCover = mid === coverMediaId;
+                const isReplacing = replacingMediaId === mid;
+                const noteText = photoNotes[mid] ?? '';
                 return (
                   <div key={mid} className="space-y-2">
                     {/* 只框住照片 */}
@@ -351,18 +448,30 @@ export function EventEditorPage({
                           compactFallback
                         />
 
-                        <button
-                          type="button"
-                          onClick={() => setCoverMediaId(mid)}
-                          className={`cookie-btn-soft absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${
-                            isCover
-                              ? 'bg-[#FFE38D] text-[#4B362A]'
-                              : 'bg-[#FFFDF9]/92 text-[#5B4539]'
-                          }`}
-                        >
-                          <Star className={`h-3 w-3 ${isCover ? 'fill-[#4B362A]' : ''}`} />
-                          <span>{isCover ? '封面' : '设为封面'}</span>
-                        </button>
+                        <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setCoverMediaId(mid)}
+                            className={`cookie-btn-soft inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${
+                              isCover
+                                ? 'bg-[#FFE38D] text-[#4B362A]'
+                                : 'bg-[#FFFDF9]/92 text-[#5B4539]'
+                            }`}
+                          >
+                            <Star className={`h-3 w-3 ${isCover ? 'fill-[#4B362A]' : ''}`} />
+                            <span>{isCover ? '封面' : '设为封面'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isReplacing}
+                            onClick={() => handleTriggerReplacePhoto(mid)}
+                            className="cookie-btn-soft inline-flex items-center gap-1 rounded-full bg-[#FFFDF9]/92 px-2.5 py-1 text-[11px] font-extrabold text-[#5B4539] disabled:opacity-60"
+                          >
+                            <RefreshCw className={`h-3 w-3 ${isReplacing ? 'animate-spin' : ''}`} />
+                            <span>{isReplacing ? '更换中' : '换图'}</span>
+                          </button>
+                        </div>
 
                         <div className="absolute right-2.5 top-2.5 flex items-center gap-1">
                           {idx > 0 && (
@@ -387,21 +496,21 @@ export function EventEditorPage({
                           )}
                           <button
                             type="button"
-                            onClick={() => handleRemoveMedia(mid)}
-                            aria-label="移除这张照片"
+                            onClick={() => requestRemoveMedia(mid, idx)}
+                            aria-label="删除这张照片"
                             className="flex h-7 w-7 items-center justify-center rounded-full border-[1.5px] border-[#E7B5AC] bg-[#FDECE8] text-[#C84A3E]"
                           >
-                            <X className="h-3.5 w-3.5" />
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>
                     </div>
 
-                    {/* 照片下方独立轻巧文字小框 */}
-                    <div className="px-1">
+                    {/* 照片下方独立轻巧文字小框（带单独清空备注按钮） */}
+                    <div className="relative px-1">
                       <textarea
                         rows={2}
-                        value={photoNotes[mid] ?? ''}
+                        value={noteText}
                         onChange={(e) =>
                           setPhotoNotes((prev) => ({
                             ...prev,
@@ -409,8 +518,19 @@ export function EventEditorPage({
                           }))
                         }
                         placeholder="写点什么吧"
-                        className="w-full resize-none rounded-[13px] border-[1.5px] border-dashed border-[#DEC9B3] bg-[#FFFDF9]/92 px-3 py-2 text-[12.5px] font-medium leading-relaxed text-[#4B362A] placeholder-[#B09B8B] outline-none focus:border-solid focus:border-[#B89878] focus:bg-[#FFFDF9]"
+                        className="w-full resize-none rounded-[13px] border-[1.5px] border-dashed border-[#DEC9B3] bg-[#FFFDF9]/92 px-3 py-2 pr-9 text-[12.5px] font-medium leading-relaxed text-[#4B362A] placeholder-[#B09B8B] outline-none focus:border-solid focus:border-[#B89878] focus:bg-[#FFFDF9]"
                       />
+                      {noteText.trim().length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setPendingDeleteNoteMediaId(mid)}
+                          aria-label={`删除第 ${idx + 1} 张照片备注`}
+                          title="删除这段备注（保留照片）"
+                          className="absolute right-2.5 top-2 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#FAF1E4] text-[#9A8170] transition hover:bg-[#FDECE8] hover:text-[#C84A3E]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -428,7 +548,9 @@ export function EventEditorPage({
             <ImagePlus className="h-5 w-5 text-[#E26255]" />
             <span>
               {uploading
-                ? '正在保存照片...'
+                ? uploadProgress
+                  ? `正在保存照片 ${uploadProgress.done}/${uploadProgress.total}...`
+                  : '正在保存照片...'
                 : mediaIds.length === 0
                   ? '添加照片'
                   : '继续添加照片'}
@@ -456,6 +578,105 @@ export function EventEditorPage({
           )}
         </section>
       </div>
+
+      {/* 删除照片确认弹层（支持勾选是否同时删除下方备注） */}
+      {pendingDeletePhoto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#33241B]/48 px-6 backdrop-blur-[2px]"
+          onClick={() => setPendingDeletePhoto(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="确认删除照片"
+        >
+          <div
+            className="cookie-card animate-fade-up w-full max-w-[320px] rounded-[24px] p-5 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[16px] font-black text-[#4B362A]">
+              确定删除第 #{pendingDeletePhoto.index + 1} 张照片吗？
+            </h3>
+
+            {pendingDeletePhoto.hasNote ? (
+              <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-[14px] border border-[#DFCAB4] bg-[#FFF9EC] px-3 py-2.5 text-left text-[12.5px] font-bold text-[#5A4032]">
+                <input
+                  type="checkbox"
+                  checked={alsoDeletePhotoNote}
+                  onChange={(e) => setAlsoDeletePhotoNote(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[#E26255]"
+                />
+                <span>
+                  同时删除照片下方的备注文字
+                  <span className="mt-0.5 block text-[11px] font-medium text-[#8A7060]">
+                    {alsoDeletePhotoNote
+                      ? '勾选后会连同该备注一并清除'
+                      : '不勾选将自动把备注文字保留到手账正文中'}
+                  </span>
+                </span>
+              </label>
+            ) : (
+              <p className="mt-1.5 text-[12.5px] font-medium text-[#7D6658]">
+                移除后需点击右上角「保存」才会生效。
+              </p>
+            )}
+
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingDeletePhoto(null)}
+                className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2 text-[13px] font-extrabold text-[#6B5345]"
+              >
+                先留着
+              </button>
+              <button
+                type="button"
+                onClick={confirmRemoveMedia}
+                className="cookie-btn-sm flex-1 rounded-full bg-[#FFA495] py-2 text-[13px] font-extrabold text-[#4B362A]"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 单独删除照片备注确认弹层 */}
+      {pendingDeleteNoteMediaId && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#33241B]/48 px-6 backdrop-blur-[2px]"
+          onClick={() => setPendingDeleteNoteMediaId(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="确认删除照片备注"
+        >
+          <div
+            className="cookie-card animate-fade-up w-full max-w-[310px] rounded-[24px] p-5 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[15.5px] font-black text-[#4B362A]">
+              确定清空这条照片备注吗？
+            </h3>
+            <p className="mt-1.5 text-[12.5px] font-medium text-[#7D6658]">
+              只会清除文字备注，照片本身会保留。
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteNoteMediaId(null)}
+                className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2 text-[13px] font-extrabold text-[#6B5345]"
+              >
+                先留着
+              </button>
+              <button
+                type="button"
+                onClick={confirmClearPhotoNote}
+                className="cookie-btn-sm flex-1 rounded-full bg-[#FFA495] py-2 text-[13px] font-extrabold text-[#4B362A]"
+              >
+                确认清空
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

@@ -1,5 +1,6 @@
 # Dependencies & build output
 node_modules/
+.vite/
 dist/
 build_ios/
 ipa_staging/

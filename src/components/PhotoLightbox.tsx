@@ -1,22 +1,89 @@
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { useEffect } from 'react';
+import { ArrowRight, ChevronLeft, ChevronRight, Frame, Maximize2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useMediaUrl } from '../storage/mediaService';
 
 interface PhotoLightboxProps {
   mediaIds: string[];
   currentIndex: number;
+  captions?: string[];
+  titles?: string[];
+  dates?: string[];
+  actionLabel?: string;
+  onAction?: (index: number) => void;
   onIndexChange: (index: number) => void;
   onClose: () => void;
+}
+
+type ViewerStyle = 'fullscreen' | 'frame';
+
+function getTouchDistance(touches: React.TouchList): number {
+  const dx = touches[0].clientX - touches[1].clientX;
+  const dy = touches[0].clientY - touches[1].clientY;
+  return Math.hypot(dx, dy);
 }
 
 export function PhotoLightbox({
   mediaIds,
   currentIndex,
+  captions,
+  titles,
+  dates,
+  actionLabel,
+  onAction,
   onIndexChange,
   onClose,
 }: PhotoLightboxProps) {
   const mediaId = mediaIds[currentIndex];
   const url = useMediaUrl(mediaId, 'full');
+
+  const [viewerStyle, setViewerStyle] = useState<ViewerStyle>('fullscreen');
+  const [showHud, setShowHud] = useState(true);
+  const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [dragDelta, setDragDelta] = useState({ x: 0, y: 0 });
+
+  // 手势状态 ref（避免频繁重渲染卡顿）
+  const gestureRef = useRef<{
+    mode: 'none' | 'swipe' | 'pan' | 'pinch';
+    startX: number;
+    startY: number;
+    startOffsetX: number;
+    startOffsetY: number;
+    pinchStartDist: number;
+    pinchStartScale: number;
+    moved: boolean;
+  }>({
+    mode: 'none',
+    startX: 0,
+    startY: 0,
+    startOffsetX: 0,
+    startOffsetY: 0,
+    pinchStartDist: 0,
+    pinchStartScale: 1,
+    moved: false,
+  });
+
+  const lastTapRef = useRef<number>(0);
+  const singleTapTimerRef = useRef<number | null>(null);
+
+  // 切图时重置缩放与位移
+  useEffect(() => {
+    setScale(1);
+    setOffset({ x: 0, y: 0 });
+    setDragDelta({ x: 0, y: 0 });
+  }, [currentIndex, viewerStyle]);
+
+  // 锁定底层页面滚动
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      if (singleTapTimerRef.current) {
+        window.clearTimeout(singleTapTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -34,65 +101,333 @@ export function PhotoLightbox({
 
   if (!mediaId) return null;
 
+  const currentCaption = captions?.[currentIndex]?.trim() ?? '';
+  const currentTitle = titles?.[currentIndex]?.trim() ?? '';
+  const currentDate = dates?.[currentIndex]?.trim() ?? '';
+
+  const goPrev = () => {
+    if (mediaIds.length <= 1) return;
+    onIndexChange((currentIndex - 1 + mediaIds.length) % mediaIds.length);
+  };
+
+  const goNext = () => {
+    if (mediaIds.length <= 1) return;
+    onIndexChange((currentIndex + 1) % mediaIds.length);
+  };
+
+  const handleToggleDoubleTapZoom = () => {
+    if (scale > 1.05) {
+      setScale(1);
+      setOffset({ x: 0, y: 0 });
+    } else {
+      setScale(2.35);
+      setOffset({ x: 0, y: 0 });
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 2) {
+      gestureRef.current = {
+        mode: 'pinch',
+        startX: 0,
+        startY: 0,
+        startOffsetX: offset.x,
+        startOffsetY: offset.y,
+        pinchStartDist: getTouchDistance(e.touches),
+        pinchStartScale: scale,
+        moved: true,
+      };
+      return;
+    }
+
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      gestureRef.current = {
+        mode: scale > 1.05 ? 'pan' : 'swipe',
+        startX: t.clientX,
+        startY: t.clientY,
+        startOffsetX: offset.x,
+        startOffsetY: offset.y,
+        pinchStartDist: 0,
+        pinchStartScale: scale,
+        moved: false,
+      };
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const g = gestureRef.current;
+    if (g.mode === 'pinch' && e.touches.length === 2 && g.pinchStartDist > 0) {
+      const dist = getTouchDistance(e.touches);
+      const nextScale = Math.min(4, Math.max(1, (g.pinchStartScale * dist) / g.pinchStartDist));
+      setScale(nextScale);
+      if (nextScale <= 1.02) {
+        setOffset({ x: 0, y: 0 });
+      }
+      g.moved = true;
+      return;
+    }
+
+    if (e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - g.startX;
+    const dy = e.touches[0].clientY - g.startY;
+    if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+      g.moved = true;
+    }
+
+    if (g.mode === 'pan') {
+      const maxX = Math.max(120, (window.innerWidth * (scale - 1)) / 2 + 40);
+      const maxY = Math.max(120, (window.innerHeight * (scale - 1)) / 2 + 40);
+      setOffset({
+        x: Math.max(-maxX, Math.min(maxX, g.startOffsetX + dx)),
+        y: Math.max(-maxY, Math.min(maxY, g.startOffsetY + dy)),
+      });
+    } else if (g.mode === 'swipe') {
+      setDragDelta({ x: dx, y: dy });
+    }
+  };
+
+  const handleTouchEnd = () => {
+    const g = gestureRef.current;
+    if (g.mode === 'swipe') {
+      if (mediaIds.length > 1 && Math.abs(dragDelta.x) > 52 && Math.abs(dragDelta.x) > Math.abs(dragDelta.y)) {
+        if (dragDelta.x < 0) goNext();
+        else goPrev();
+      } else if (dragDelta.y > 96 && Math.abs(dragDelta.y) > Math.abs(dragDelta.x) * 1.4) {
+        onClose();
+        return;
+      }
+      setDragDelta({ x: 0, y: 0 });
+    } else if (g.mode === 'pinch' && scale < 1.08) {
+      setScale(1);
+      setOffset({ x: 0, y: 0 });
+    }
+
+    // 单击 / 双击识别（无明显拖动时）
+    if (!g.moved) {
+      const now = Date.now();
+      if (now - lastTapRef.current < 260) {
+        if (singleTapTimerRef.current) {
+          window.clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
+        }
+        lastTapRef.current = 0;
+        handleToggleDoubleTapZoom();
+      } else {
+        lastTapRef.current = now;
+        singleTapTimerRef.current = window.setTimeout(() => {
+          setShowHud((v) => !v);
+          singleTapTimerRef.current = null;
+        }, 260);
+      }
+    }
+
+    gestureRef.current.mode = 'none';
+  };
+
+  const handleDesktopClick = (e: React.MouseEvent) => {
+    // 触摸设备已由 handleTouchEnd 处理单击/双击
+    if ('ontouchstart' in window && e.detail === 0) return;
+    if (e.detail === 2) {
+      handleToggleDoubleTapZoom();
+    } else {
+      setShowHud((v) => !v);
+    }
+  };
+
+  const dismissOpacity =
+    dragDelta.y > 0 && Math.abs(dragDelta.y) > Math.abs(dragDelta.x)
+      ? Math.max(0.45, 1 - dragDelta.y / 360)
+      : 1;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#231B17]/92 p-4 backdrop-blur-sm"
-      onClick={onClose}
+      className={`fixed inset-0 z-50 flex select-none flex-col items-center justify-center overflow-hidden touch-none transition-colors duration-200 ${
+        viewerStyle === 'frame' ? 'bg-[#261D17]/95' : 'bg-black'
+      }`}
+      style={{ opacity: dismissOpacity }}
       role="dialog"
       aria-modal="true"
-      aria-label="照片大图预览"
+      aria-label="照片全屏查看"
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
     >
-      <div className="absolute inset-x-0 top-0 flex items-center justify-between px-4 pt-safe">
-        <span className="rounded-full bg-white/12 px-3 py-1 text-xs text-white/85">
-          {currentIndex + 1} / {mediaIds.length}
-        </span>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="关闭预览"
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-white/14 text-white transition hover:bg-white/24"
-        >
-          <X className="h-5 w-5" />
-        </button>
+      {/* 顶部极简浮层（点击画面自动隐显） */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        onTouchEnd={(e) => e.stopPropagation()}
+        className={`pointer-events-auto absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/55 to-transparent px-4 pb-5 pt-safe transition-opacity duration-200 ${
+          showHud ? 'opacity-100' : 'pointer-events-none opacity-0'
+        }`}
+      >
+        <div className="flex items-center gap-2">
+          <span className="rounded-full bg-black/42 px-3 py-1 font-journal-num text-[12px] font-bold text-white/92 backdrop-blur-md">
+            {currentIndex + 1} / {mediaIds.length}
+          </span>
+          {currentDate && (
+            <span className="rounded-full bg-black/35 px-2.5 py-1 font-journal-num text-[11px] font-semibold text-white/80 backdrop-blur-md">
+              {currentDate}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              setViewerStyle((prev) =>
+                prev === 'fullscreen' ? 'frame' : 'fullscreen',
+              )
+            }
+            aria-label={viewerStyle === 'fullscreen' ? '切换相纸边框样式' : '切换全屏原图样式'}
+            className="inline-flex h-8.5 cursor-pointer items-center gap-1 rounded-full bg-black/45 px-3 text-[11.5px] font-bold text-white/92 backdrop-blur-md transition hover:bg-black/65"
+          >
+            {viewerStyle === 'fullscreen' ? (
+              <>
+                <Frame className="h-3.5 w-3.5" />
+                <span>相纸框</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span>全屏</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭预览"
+            className="flex h-8.5 w-8.5 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition hover:bg-black/65"
+          >
+            <X className="h-4.5 w-4.5" />
+          </button>
+        </div>
       </div>
 
+      {/* 主图画布：全屏原图 OR 奶油手账相纸边框 */}
       <div
-        className="relative flex max-h-[82vh] w-full max-w-[430px] items-center justify-center"
-        onClick={(e) => e.stopPropagation()}
+        onClick={handleDesktopClick}
+        className={`relative flex h-dvh w-screen items-center justify-center ${
+          viewerStyle === 'frame' ? 'px-5 py-16' : 'p-0'
+        }`}
       >
         {url ? (
-          <img
-            src={url}
-            alt="手账照片预览"
-            className="max-h-[80vh] max-w-full rounded-2xl object-contain shadow-2xl"
-          />
+          viewerStyle === 'fullscreen' ? (
+            <img
+              src={url}
+              alt={currentTitle || '手账原图'}
+              draggable={false}
+              style={{
+                transform: `translate3d(${offset.x + dragDelta.x}px, ${offset.y + dragDelta.y}px, 0) scale(${scale})`,
+                transition: gestureRef.current.mode === 'none' ? 'transform 0.18s ease-out' : 'none',
+              }}
+              className="max-h-dvh max-w-full object-contain will-change-transform"
+            />
+          ) : (
+            <div
+              style={{
+                transform: `translate3d(${offset.x + dragDelta.x}px, ${offset.y + dragDelta.y}px, 0) scale(${scale})`,
+                transition: gestureRef.current.mode === 'none' ? 'transform 0.18s ease-out' : 'none',
+              }}
+              className="max-h-[82dvh] max-w-[92vw] rounded-[22px] border-[2px] border-[#E0CAB2] bg-[#FFFDF9] p-2.5 pb-4 shadow-[0_14px_40px_rgba(0,0,0,0.45)] will-change-transform"
+            >
+              <img
+                src={url}
+                alt={currentTitle || '手账相纸预览'}
+                draggable={false}
+                className="max-h-[68dvh] max-w-full rounded-[14px] object-contain"
+              />
+              {(currentTitle || currentCaption || currentDate) && (
+                <div className="mt-2.5 flex items-baseline justify-between gap-2 px-1">
+                  <p className="line-clamp-2 flex-1 text-[12.5px] font-bold text-[#4B362A]">
+                    {currentCaption || currentTitle}
+                  </p>
+                  {currentDate && (
+                    <span className="shrink-0 font-journal-num text-[10.5px] font-extrabold text-[#9A8170]">
+                      {currentDate}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )
         ) : (
-          <div className="h-64 w-64 animate-pulse rounded-2xl bg-white/10" />
+          <div className="h-60 w-60 animate-pulse rounded-2xl bg-white/10" />
         )}
 
-        {mediaIds.length > 1 && (
+        {/* 桌面端鼠标左右切图按钮（手机端隐藏，避免挡图；手机端直接左右滑） */}
+        {mediaIds.length > 1 && showHud && (
           <>
             <button
               type="button"
-              onClick={() =>
-                onIndexChange((currentIndex - 1 + mediaIds.length) % mediaIds.length)
-              }
+              onClick={(e) => {
+                e.stopPropagation();
+                goPrev();
+              }}
               aria-label="上一张"
-              className="absolute left-1 flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-sm transition hover:bg-black/55"
+              className="absolute left-3 hidden h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm transition hover:bg-black/65 sm:flex"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
             <button
               type="button"
-              onClick={() => onIndexChange((currentIndex + 1) % mediaIds.length)}
+              onClick={(e) => {
+                e.stopPropagation();
+                goNext();
+              }}
               aria-label="下一张"
-              className="absolute right-1 flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-sm transition hover:bg-black/55"
+              className="absolute right-3 hidden h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm transition hover:bg-black/65 sm:flex"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
           </>
         )}
       </div>
+
+      {/* 底部极简文字/跳转浮层（全屏模式下有文字或动作时才显示，不挡图） */}
+      {(viewerStyle === 'fullscreen' && (currentTitle || currentCaption || (actionLabel && onAction))) ||
+      (viewerStyle === 'frame' && actionLabel && onAction) ? (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+          className={`pointer-events-auto absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/72 via-black/38 to-transparent px-4 pt-8 pb-safe transition-opacity duration-200 ${
+            showHud ? 'opacity-100' : 'pointer-events-none opacity-0'
+          }`}
+        >
+          <div className="mx-auto flex max-w-[430px] items-end justify-between gap-3 pb-1">
+            {viewerStyle === 'fullscreen' ? (
+              <div className="min-w-0 flex-1 text-white">
+                {currentTitle && (
+                  <div className="truncate text-[13.5px] font-extrabold text-white/95">
+                    {currentTitle}
+                  </div>
+                )}
+                {currentCaption && (
+                  <p className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-white/82">
+                    {currentCaption}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="flex-1" />
+            )}
+
+            {actionLabel && onAction && (
+              <button
+                type="button"
+                onClick={() => onAction(currentIndex)}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#FFA495] px-3.5 py-1.5 text-[12px] font-extrabold text-[#4B362A] shadow-md transition active:scale-95"
+              >
+                <span>{actionLabel}</span>
+                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.6} />
+              </button>
+            )}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

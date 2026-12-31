@@ -271,8 +271,34 @@ async function ensureDemoNotesAndLetters(): Promise<void> {
   }
 }
 
+function isExplicitDemoRequested(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('demo') === '1';
+  } catch {
+    return false;
+  }
+}
+
 async function runSeedOnce(): Promise<void> {
   const existingSettings = await db.settings.get('main');
+
+  // 默认全部正式与全新安装包均为完全空白，绝不自动写入任何示例/测试数据；
+  // 仅当在开发调试时手动打开 ?demo=1 才会注入示例数据
+  if (!isExplicitDemoRequested()) {
+    if (!existingSettings) {
+      await db.settings.put({
+        ...DEFAULT_SETTINGS,
+        id: 'main',
+        anniversaries: [],
+        featuredBannerId: undefined,
+        hasSeededDemo: true,
+      });
+    }
+    return;
+  }
+
   if (existingSettings?.hasSeededDemo) {
     // 若用户仍保留了示例计划，则温和补齐新增示例以便直接预览效果，绝不覆盖用户真实数据
     const existingHotSpring = await db.plans.get('demo_plan_hotspring');
