@@ -21,6 +21,7 @@ interface NotesStreamViewProps {
   notes: QuickNote[];
   activeJournalId: string;
   currentUserId: string;
+  partnerNickname?: string;
   focusNoteId?: string | null;
   onConsumeFocusNoteId?: () => void;
   composerOpen: boolean;
@@ -78,6 +79,7 @@ export function NotesStreamView({
   notes,
   activeJournalId,
   currentUserId,
+  partnerNickname,
   focusNoteId,
   onConsumeFocusNoteId,
   composerOpen,
@@ -658,12 +660,15 @@ export function NotesStreamView({
                       updatedBy={note.updatedBy}
                       createdAt={note.createdAt}
                       updatedAt={note.updatedAt}
+                      currentUserId={currentUserId}
+                      partnerNickname={partnerNickname}
                     />
                     <InteractionPanel
                       compact
                       likes={note.likes}
                       comments={note.comments}
                       currentUserId={currentUserId}
+                      partnerNickname={partnerNickname}
                       onToggleLike={() => onToggleNoteLike(note)}
                       onAddComment={(text) => onAddNoteComment(note, text)}
                       onDeleteComment={(cid) => onDeleteNoteComment(note, cid)}

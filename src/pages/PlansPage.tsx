@@ -51,6 +51,7 @@ interface PlansPageProps {
   letters: LoveLetter[];
   activeJournalId: string;
   currentUserId: string;
+  partnerNickname?: string;
   language?: AppLanguage;
   focusPlanId?: string | null;
   onConsumeFocusPlanId?: () => void;
@@ -101,6 +102,7 @@ export function PlansPage({
   letters,
   activeJournalId,
   currentUserId,
+  partnerNickname,
   language,
   focusPlanId,
   onConsumeFocusPlanId,
@@ -474,6 +476,8 @@ export function PlansPage({
           <LettersView
             letters={letters}
             activeJournalId={activeJournalId}
+            currentUserId={currentUserId}
+            partnerNickname={partnerNickname}
             editorOpen={letterEditorOpen}
             onCloseEditor={() => setLetterEditorOpen(false)}
             onOpenNewEditor={() => setLetterEditorOpen(true)}
@@ -813,6 +817,8 @@ export function PlansPage({
                           updatedBy={plan.updatedBy}
                           createdAt={plan.createdAt}
                           updatedAt={plan.updatedAt}
+                          currentUserId={currentUserId}
+                          partnerNickname={partnerNickname}
                         />
                         {((plan.likes?.length ?? 0) > 0 || (plan.comments?.length ?? 0) > 0) && (
                           <span className="shrink-0 font-journal-num text-[10.5px] font-extrabold text-[#8A7060]">
@@ -1123,6 +1129,7 @@ export function PlansPage({
                           likes={plan.likes}
                           comments={plan.comments}
                           currentUserId={currentUserId}
+                          partnerNickname={partnerNickname}
                           onToggleLike={() => onTogglePlanLike(plan)}
                           onAddComment={(text) => onAddPlanComment(plan, text)}
                           onDeleteComment={(cid) => onDeletePlanComment(plan, cid)}

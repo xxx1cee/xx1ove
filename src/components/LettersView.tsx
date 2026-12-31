@@ -31,6 +31,8 @@ import { ImeSafeTextarea } from './ImeSafeField';
 interface LettersViewProps {
   letters: LoveLetter[];
   activeJournalId: string;
+  currentUserId?: string;
+  partnerNickname?: string;
   editorOpen: boolean;
   onCloseEditor: () => void;
   onOpenNewEditor: () => void;
@@ -48,6 +50,8 @@ function formatWrittenDate(ts: number): string {
 export function LettersView({
   letters,
   activeJournalId,
+  currentUserId = 'local_me',
+  partnerNickname,
   editorOpen,
   onCloseEditor,
   onOpenNewEditor,
@@ -334,6 +338,8 @@ export function LettersView({
                         updatedBy={letter.updatedBy}
                         createdAt={letter.createdAt}
                         updatedAt={letter.updatedAt}
+                        currentUserId={currentUserId}
+                        partnerNickname={partnerNickname}
                       />
                     </div>
                   </div>

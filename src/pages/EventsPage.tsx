@@ -388,6 +388,7 @@ export function EventsPage({
           notes={notes}
           activeJournalId={activeJournal.id}
           currentUserId={currentUserId}
+          partnerNickname={partnerInfo?.nickname}
           focusNoteId={focusNoteId}
           onConsumeFocusNoteId={onConsumeFocusNoteId}
           composerOpen={noteComposerOpen}
@@ -670,6 +671,8 @@ export function EventsPage({
                                       updatedBy={event.updatedBy}
                                       createdAt={event.createdAt}
                                       updatedAt={event.updatedAt}
+                                      currentUserId={currentUserId}
+                                      partnerNickname={partnerInfo?.nickname}
                                     />
                                     {((event.likes?.length ?? 0) > 0 ||
                                       (event.comments?.length ?? 0) > 0) && (

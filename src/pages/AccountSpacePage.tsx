@@ -18,6 +18,7 @@ import { createT } from '../i18n';
 import {
   cancelPartnerInviteCloud,
   checkSyncHealth,
+  claimPreLoginLocalRecords,
   DEFAULT_CLOUD_SYNC_URL,
   fetchCloudOverview,
   invitePartnerCloud,
@@ -231,6 +232,9 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
           password: password.trim(),
           nickname: nickname.trim() || email.trim().split('@')[0],
         });
+        if (!res.partner) {
+          await claimPreLoginLocalRecords(res.user.id, res.user.nickname);
+        }
         await applyCloudOverview(res, res.token);
         setPassword('');
         setCode('');
@@ -241,6 +245,9 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
           email: email.trim().toLowerCase(),
           password: password.trim(),
         });
+        if (!res.partner) {
+          await claimPreLoginLocalRecords(res.user.id, res.user.nickname);
+        }
         await applyCloudOverview(res, res.token);
         setPassword('');
         showToast('登录成功');

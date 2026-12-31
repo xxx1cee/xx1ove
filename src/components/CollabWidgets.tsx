@@ -41,6 +41,30 @@ export function formatRelativeTime(ts: number): string {
 }
 
 /**
+ * 统一双人视角称呼：
+ * - 当前登录账号本人（或未登录时的本机记录）一律显示「我」
+ * - 伴侣一律显示对方昵称（若遇到历史登录前遗留的「我 / local_me」，自动映射为伴侣昵称）
+ */
+export function resolvePerspectiveName(
+  userId: string | undefined,
+  storedNickname: string | undefined,
+  currentUserId: string,
+  partnerNickname?: string,
+): string {
+  const isLoggedIn = currentUserId !== 'local_me';
+  if (userId && userId === currentUserId) {
+    return '我';
+  }
+  if (!isLoggedIn && (!userId || userId === 'local_me')) {
+    return '我';
+  }
+  if (storedNickname && storedNickname !== '我') {
+    return storedNickname;
+  }
+  return partnerNickname || '伴侣';
+}
+
+/**
  * 小巧奶油手账作者印记条：记录是谁创建、谁最近更新编辑
  */
 export function AuthorStamp({
@@ -48,6 +72,8 @@ export function AuthorStamp({
   updatedBy,
   createdAt,
   updatedAt,
+  currentUserId = 'local_me',
+  partnerNickname,
   compact = false,
   className = '',
 }: {
@@ -55,11 +81,27 @@ export function AuthorStamp({
   updatedBy?: AuthorRef;
   createdAt: number;
   updatedAt?: number;
+  currentUserId?: string;
+  partnerNickname?: string;
   compact?: boolean;
   className?: string;
 }) {
-  const creator = createdBy?.nickname || '我';
-  const editor = updatedBy?.nickname;
+  const creator = createdBy
+    ? resolvePerspectiveName(
+        createdBy.userId,
+        createdBy.nickname,
+        currentUserId,
+        partnerNickname,
+      )
+    : '我';
+  const editor = updatedBy
+    ? resolvePerspectiveName(
+        updatedBy.userId,
+        updatedBy.nickname,
+        currentUserId,
+        partnerNickname,
+      )
+    : undefined;
   const effectiveUpdated = updatedAt ?? createdAt;
   const hasMeaningfulEdit =
     Boolean(editor && editor !== creator) || effectiveUpdated - createdAt > 60_000;
@@ -92,6 +134,7 @@ export function InteractionPanel({
   likes = [],
   comments = [],
   currentUserId,
+  partnerNickname,
   onToggleLike,
   onAddComment,
   onDeleteComment,
@@ -101,6 +144,7 @@ export function InteractionPanel({
   likes?: InteractionLike[];
   comments?: InteractionComment[];
   currentUserId: string;
+  partnerNickname?: string;
   onToggleLike: () => void | Promise<void>;
   onAddComment: (text: string) => void | Promise<void>;
   onDeleteComment?: (commentId: string) => void | Promise<void>;
@@ -183,7 +227,19 @@ export function InteractionPanel({
 
         {likes.length > 0 && (
           <span className="truncate text-[11px] font-bold text-[#937B6C]">
-            {likes.map((l) => l.nickname).join('、')} 点了赞
+            {Array.from(
+              new Set(
+                likes.map((l) =>
+                  resolvePerspectiveName(
+                    l.userId,
+                    l.nickname,
+                    currentUserId,
+                    partnerNickname,
+                  ),
+                ),
+              ),
+            ).join('、')}{' '}
+            点了赞
           </span>
         )}
       </div>
@@ -199,7 +255,15 @@ export function InteractionPanel({
           {comments.length > 0 ? (
             <div className="space-y-1.5">
               {comments.map((c) => {
-                const isMine = c.userId === currentUserId;
+                const isMine =
+                  c.userId === currentUserId ||
+                  (currentUserId === 'local_me' && c.userId === 'local_me');
+                const displayAuthor = resolvePerspectiveName(
+                  c.userId,
+                  c.nickname,
+                  currentUserId,
+                  partnerNickname,
+                );
                 return (
                   <div
                     key={c.id}
@@ -208,7 +272,7 @@ export function InteractionPanel({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="text-[11px] font-black text-[#4B362A]">
-                          {c.nickname}
+                          {displayAuthor}
                         </span>
                         <span className="font-journal-num text-[10px] font-bold text-[#9A8170]">
                           {formatRelativeTime(c.createdAt)}
@@ -421,6 +485,12 @@ export function PartnerUpdatesCard({
         <div className="mt-2.5 space-y-2">
           {visible.map((act) => {
             const isPartner = act.actorUserId !== currentUserId;
+            const displayActor = resolvePerspectiveName(
+              act.actorUserId,
+              act.actorNickname,
+              currentUserId,
+              partnerNickname,
+            );
             const info = resolveItemInteraction(act.targetType, act.targetId);
             const isReplying = replyActId === act.id;
 
@@ -446,7 +516,7 @@ export function PartnerUpdatesCard({
                             : 'bg-[#FFF4CC] text-[#7A541A]'
                         }`}
                       >
-                        {act.actorNickname}
+                        {displayActor}
                       </span>
                       <span className="text-[11.5px] font-bold text-[#6B5345]">
                         {describeActivity(act.action, act.targetType)}

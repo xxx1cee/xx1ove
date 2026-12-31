@@ -27,6 +27,7 @@ import { formatFullDateRange, getShortCalendarLabel } from '../utils/dateUtils';
 interface EventDetailPageProps {
   event: JournalEvent;
   currentUserId: string;
+  partnerNickname?: string;
   onBack: () => void;
   onEdit: (event: JournalEvent) => void;
   onUpdateEvent: (event: JournalEvent) => Promise<void>;
@@ -41,6 +42,7 @@ interface EventDetailPageProps {
 export function EventDetailPage({
   event,
   currentUserId,
+  partnerNickname,
   onBack,
   onEdit,
   onUpdateEvent,
@@ -278,6 +280,8 @@ export function EventDetailPage({
               updatedBy={event.updatedBy}
               createdAt={event.createdAt}
               updatedAt={event.updatedAt}
+              currentUserId={currentUserId}
+              partnerNickname={partnerNickname}
             />
           </div>
         </ScrapbookCard>
@@ -394,6 +398,7 @@ export function EventDetailPage({
               likes={event.likes}
               comments={event.comments}
               currentUserId={currentUserId}
+              partnerNickname={partnerNickname}
               onToggleLike={() => onToggleLike(event)}
               onAddComment={(text) => onAddComment(event, text)}
               onDeleteComment={(cid) => onDeleteComment(event, cid)}

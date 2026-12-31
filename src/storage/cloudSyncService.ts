@@ -348,19 +348,119 @@ type CollaborativeFields = {
   updatedAt: number;
 };
 
+/**
+ * 将记录中的遗留 local_me / 「我」替换为真实账号身份，避免推送到伴侣端后身份错乱
+ */
+export function normalizeCollaborativeOwner<T extends CollaborativeFields>(
+  item: T,
+  ownerUserId: string,
+  ownerNickname: string,
+): T {
+  const fixRef = (ref?: AuthorRef): AuthorRef | undefined => {
+    if (!ref) return undefined;
+    if (!ref.userId || ref.userId === 'local_me' || ref.nickname === '我') {
+      return { userId: ownerUserId, nickname: ownerNickname };
+    }
+    return ref;
+  };
+
+  const likes = item.likes?.map((l) =>
+    !l.userId || l.userId === 'local_me' || l.nickname === '我'
+      ? { ...l, userId: ownerUserId, nickname: ownerNickname }
+      : l,
+  );
+  const dedupedLikes = likes
+    ? Array.from(new Map(likes.map((l) => [l.userId, l])).values())
+    : undefined;
+
+  const comments = item.comments?.map((c) =>
+    !c.userId || c.userId === 'local_me' || c.nickname === '我'
+      ? { ...c, userId: ownerUserId, nickname: ownerNickname }
+      : c,
+  );
+
+  return {
+    ...item,
+    createdBy: fixRef(item.createdBy),
+    updatedBy: fixRef(item.updatedBy),
+    likes: dedupedLikes,
+    comments,
+  };
+}
+
+/**
+ * 首次注册或登录（绑定伴侣前）把本机离线创建的 local_me / 「我」归属升级为当前账号真实身份
+ */
+export async function claimPreLoginLocalRecords(
+  myUserId: string,
+  myNickname: string,
+): Promise<void> {
+  if (!myUserId || myUserId === 'local_me') return;
+  const [events, plans, notes, letters, activities] = await Promise.all([
+    db.events.toArray(),
+    db.plans.toArray(),
+    db.notes.toArray(),
+    db.letters.toArray(),
+    db.activities.toArray(),
+  ]);
+
+  const hasLocalMe = (item: CollaborativeFields) =>
+    item.createdBy?.userId === 'local_me' ||
+    item.updatedBy?.userId === 'local_me' ||
+    (item.likes ?? []).some((l) => l.userId === 'local_me') ||
+    (item.comments ?? []).some((c) => c.userId === 'local_me');
+
+  for (const ev of events) {
+    if (hasLocalMe(ev)) {
+      await db.events.put(normalizeCollaborativeOwner(ev, myUserId, myNickname));
+    }
+  }
+  for (const p of plans) {
+    if (hasLocalMe(p)) {
+      await db.plans.put(normalizeCollaborativeOwner(p, myUserId, myNickname));
+    }
+  }
+  for (const n of notes) {
+    if (hasLocalMe(n)) {
+      await db.notes.put(normalizeCollaborativeOwner(n, myUserId, myNickname));
+    }
+  }
+  for (const l of letters) {
+    if (hasLocalMe(l)) {
+      await db.letters.put(normalizeCollaborativeOwner(l, myUserId, myNickname));
+    }
+  }
+  for (const a of activities) {
+    if (a.actorUserId === 'local_me' || a.actorNickname === '我') {
+      await db.activities.put({
+        ...a,
+        actorUserId: myUserId,
+        actorNickname: myNickname,
+      });
+    }
+  }
+}
+
 /** 合并双人并发编辑后的点赞、评论与作者印记，避免覆盖对方互动 */
 export function mergeCollaborativeEntity<T extends CollaborativeFields>(
   local: T | undefined,
   incoming: T,
   senderUserId: string,
+  senderNickname?: string,
 ): T {
-  if (!local) return incoming;
-  const base = (incoming.updatedAt ?? 0) >= (local.updatedAt ?? 0) ? incoming : local;
+  const healedIncoming = senderNickname
+    ? normalizeCollaborativeOwner(incoming, senderUserId, senderNickname)
+    : incoming;
+  if (!local) return healedIncoming;
+  const base =
+    (healedIncoming.updatedAt ?? 0) >= (local.updatedAt ?? 0)
+      ? healedIncoming
+      : local;
 
   // 评论按 id 去重并集，按时间正序排列，绝不丢失双方任何一条评论
   const commentMap = new Map<string, InteractionComment>();
   for (const c of local.comments ?? []) commentMap.set(c.id, c);
-  for (const c of incoming.comments ?? []) commentMap.set(c.id, c);
+  for (const c of healedIncoming.comments ?? []) commentMap.set(c.id, c);
   const mergedComments = Array.from(commentMap.values()).sort(
     (a, b) => a.createdAt - b.createdAt,
   );
@@ -368,9 +468,13 @@ export function mergeCollaborativeEntity<T extends CollaborativeFields>(
   // 点赞保留其他用户的状态，senderUserId 的点赞以 incoming 最新状态为准
   const likeMap = new Map<string, InteractionLike>();
   for (const l of local.likes ?? []) {
-    if (l.userId !== senderUserId) likeMap.set(l.userId, l);
+    if (l.userId !== senderUserId && l.userId !== 'local_me') {
+      likeMap.set(l.userId, l);
+    } else if (l.userId === 'local_me' && !senderNickname) {
+      likeMap.set(l.userId, l);
+    }
   }
-  for (const l of incoming.likes ?? []) {
+  for (const l of healedIncoming.likes ?? []) {
     likeMap.set(l.userId, l);
   }
   const mergedLikes = Array.from(likeMap.values()).sort(
@@ -379,14 +483,14 @@ export function mergeCollaborativeEntity<T extends CollaborativeFields>(
 
   return {
     ...base,
-    createdBy: local.createdBy ?? incoming.createdBy,
+    createdBy: local.createdBy ?? healedIncoming.createdBy,
     updatedBy:
-      (incoming.updatedAt ?? 0) >= (local.updatedAt ?? 0)
-        ? (incoming.updatedBy ?? local.updatedBy)
-        : (local.updatedBy ?? incoming.updatedBy),
+      (healedIncoming.updatedAt ?? 0) >= (local.updatedAt ?? 0)
+        ? (healedIncoming.updatedBy ?? local.updatedBy)
+        : (local.updatedBy ?? healedIncoming.updatedBy),
     likes: mergedLikes.length > 0 ? mergedLikes : undefined,
     comments: mergedComments.length > 0 ? mergedComments : undefined,
-    updatedAt: Math.max(local.updatedAt ?? 0, incoming.updatedAt ?? 0),
+    updatedAt: Math.max(local.updatedAt ?? 0, healedIncoming.updatedAt ?? 0),
   };
 }
 
@@ -486,6 +590,8 @@ async function executeCoupleRelaySync(
   }
 
   // 3. 将伴侣发来的文本/记录变更、手账本/纪念日配置与动态合入本机
+  const prePullSettings = await settingsRepo.get();
+  const partnerName = prePullSettings.accountSpace?.partner?.nickname || '伴侣';
   let pulledOps = 0;
   for (const op of pullRes.ops) {
     if (op.senderUserId === myUserId) continue;
@@ -496,7 +602,12 @@ async function executeCoupleRelaySync(
       } else if (op.payload) {
         const incoming = op.payload as JournalEvent;
         const local = await db.events.get(incoming.id);
-        const merged = mergeCollaborativeEntity(local, incoming, op.senderUserId);
+        const merged = mergeCollaborativeEntity(
+          local,
+          incoming,
+          op.senderUserId,
+          partnerName,
+        );
         await db.events.put(merged);
         pushedVersions[`event:${merged.id}`] = merged.updatedAt;
       }
@@ -508,7 +619,12 @@ async function executeCoupleRelaySync(
       } else if (op.payload) {
         const incoming = op.payload as LovePlan;
         const local = await db.plans.get(incoming.id);
-        const merged = mergeCollaborativeEntity(local, incoming, op.senderUserId);
+        const merged = mergeCollaborativeEntity(
+          local,
+          incoming,
+          op.senderUserId,
+          partnerName,
+        );
         await db.plans.put(merged);
         pushedVersions[`plan:${merged.id}`] = merged.updatedAt;
       }
@@ -520,7 +636,12 @@ async function executeCoupleRelaySync(
       } else if (op.payload) {
         const incoming = op.payload as QuickNote;
         const local = await db.notes.get(incoming.id);
-        const merged = mergeCollaborativeEntity(local, incoming, op.senderUserId);
+        const merged = mergeCollaborativeEntity(
+          local,
+          incoming,
+          op.senderUserId,
+          partnerName,
+        );
         await db.notes.put(merged);
         pushedVersions[`note:${merged.id}`] = merged.updatedAt;
       }
@@ -532,7 +653,12 @@ async function executeCoupleRelaySync(
       } else if (op.payload) {
         const incoming = op.payload as LoveLetter;
         const local = await db.letters.get(incoming.id);
-        const merged = mergeCollaborativeEntity(local, incoming, op.senderUserId);
+        const merged = mergeCollaborativeEntity(
+          local,
+          incoming,
+          op.senderUserId,
+          partnerName,
+        );
         await db.letters.put(merged);
         pushedVersions[`letter:${merged.id}`] = merged.updatedAt;
       }
@@ -543,6 +669,14 @@ async function executeCoupleRelaySync(
       if (!existing) {
         await db.activities.put({
           ...incoming,
+          actorUserId:
+            incoming.actorUserId === 'local_me'
+              ? op.senderUserId
+              : incoming.actorUserId,
+          actorNickname:
+            !incoming.actorNickname || incoming.actorNickname === '我'
+              ? partnerName
+              : incoming.actorNickname,
           readByMe: false,
         });
       }
@@ -633,15 +767,18 @@ async function executeCoupleRelaySync(
   }> = [];
   const referencedMediaToSend = new Set<string>();
 
+  const myNickname = latestSettings.accountSpace?.account?.nickname || '我';
+
   for (const ev of events) {
     const key = `event:${ev.id}`;
     const ver = ev.updatedAt ?? ev.createdAt ?? now;
     if (pushedVersions[key] !== ver) {
+      const normalized = normalizeCollaborativeOwner(ev, myUserId, myNickname);
       opsToPush.push({
         entityType: 'event',
         entityId: ev.id,
         action: 'upsert',
-        payload: ev,
+        payload: normalized,
         updatedAt: ver,
       });
       pushedVersions[key] = ver;
@@ -653,11 +790,12 @@ async function executeCoupleRelaySync(
     const key = `plan:${p.id}`;
     const ver = p.updatedAt ?? p.createdAt ?? now;
     if (pushedVersions[key] !== ver) {
+      const normalized = normalizeCollaborativeOwner(p, myUserId, myNickname);
       opsToPush.push({
         entityType: 'plan',
         entityId: p.id,
         action: 'upsert',
-        payload: p,
+        payload: normalized,
         updatedAt: ver,
       });
       pushedVersions[key] = ver;
@@ -670,11 +808,12 @@ async function executeCoupleRelaySync(
     const key = `note:${n.id}`;
     const ver = n.updatedAt ?? n.createdAt ?? now;
     if (pushedVersions[key] !== ver) {
+      const normalized = normalizeCollaborativeOwner(n, myUserId, myNickname);
       opsToPush.push({
         entityType: 'note',
         entityId: n.id,
         action: 'upsert',
-        payload: n,
+        payload: normalized,
         updatedAt: ver,
       });
       pushedVersions[key] = ver;
@@ -685,11 +824,12 @@ async function executeCoupleRelaySync(
     const key = `letter:${l.id}`;
     const ver = l.updatedAt ?? l.createdAt ?? now;
     if (pushedVersions[key] !== ver) {
+      const normalized = normalizeCollaborativeOwner(l, myUserId, myNickname);
       opsToPush.push({
         entityType: 'letter',
         entityId: l.id,
         action: 'upsert',
-        payload: l,
+        payload: normalized,
         updatedAt: ver,
       });
       pushedVersions[key] = ver;

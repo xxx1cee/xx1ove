@@ -917,6 +917,7 @@ export function App() {
           <EventDetailPage
             event={activeDetailEvent}
             currentUserId={currentActor.userId}
+            partnerNickname={settings.accountSpace?.partner?.nickname}
             onBack={popRoute}
             onEdit={(ev) => openEditEvent(ev)}
             onUpdateEvent={handleUpdateEventInline}
@@ -1037,6 +1038,7 @@ export function App() {
                     letters={activeLetters}
                     activeJournalId={activeJournal.id}
                     currentUserId={currentActor.userId}
+                    partnerNickname={settings.accountSpace?.partner?.nickname}
                     language={settings.language}
                     focusPlanId={focusPlanId}
                     onConsumeFocusPlanId={() => setFocusPlanId(null)}
