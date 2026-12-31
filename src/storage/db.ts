@@ -12,6 +12,7 @@ import type {
   LoveLetter,
   LovePlan,
   MediaAsset,
+  PartnerActivity,
   PhotoQualityMode,
   QuickNote,
   StickerStyle,
@@ -478,6 +479,7 @@ class XX1oveDatabase extends Dexie {
   plans!: Table<LovePlan, string>;
   notes!: Table<QuickNote, string>;
   letters!: Table<LoveLetter, string>;
+  activities!: Table<PartnerActivity, string>;
   media!: Table<MediaAsset, string>;
   settings!: Table<AppSettings, string>;
 
@@ -494,6 +496,15 @@ class XX1oveDatabase extends Dexie {
       plans: 'id, status, targetStartDate, updatedAt',
       notes: 'id, journalId, createdAt',
       letters: 'id, journalId, unlockDate, createdAt',
+      media: 'id, createdAt',
+      settings: 'id',
+    });
+    this.version(3).stores({
+      events: 'id, startDate, endDate, updatedAt',
+      plans: 'id, status, targetStartDate, updatedAt',
+      notes: 'id, journalId, createdAt',
+      letters: 'id, journalId, unlockDate, createdAt',
+      activities: 'id, journalId, targetType, targetId, createdAt, updatedAt',
       media: 'id, createdAt',
       settings: 'id',
     });
@@ -666,6 +677,60 @@ export const letterRepo = {
 
   async remove(id: string): Promise<void> {
     await db.letters.delete(id);
+  },
+};
+
+export function getCurrentActor(settings?: AppSettings | null): {
+  userId: string;
+  nickname: string;
+} {
+  const acc = settings?.accountSpace?.account;
+  if (acc?.id && acc.nickname) {
+    return { userId: acc.id, nickname: acc.nickname };
+  }
+  return { userId: 'local_me', nickname: '我' };
+}
+
+export const activityRepo = {
+  async listAll(): Promise<PartnerActivity[]> {
+    const items = await db.activities.toArray();
+    return items.sort((a, b) => b.createdAt - a.createdAt);
+  },
+
+  async record(
+    input: Omit<PartnerActivity, 'id' | 'createdAt' | 'updatedAt' | 'readByMe'>,
+  ): Promise<PartnerActivity> {
+    const now = Date.now();
+    const entry: PartnerActivity = {
+      ...input,
+      id: createId('act'),
+      journalId: resolveJournalId(input.journalId),
+      createdAt: now,
+      updatedAt: now,
+      readByMe: true,
+    };
+    await db.activities.put(entry);
+    // 保留最近 120 条动态，避免无限膨胀
+    const all = await this.listAll();
+    if (all.length > 120) {
+      const obsolete = all.slice(120).map((x) => x.id);
+      await db.activities.bulkDelete(obsolete);
+    }
+    return entry;
+  },
+
+  async markRead(id: string): Promise<void> {
+    const row = await db.activities.get(id);
+    if (row && !row.readByMe) {
+      await db.activities.put({ ...row, readByMe: true });
+    }
+  },
+
+  async markAllRead(): Promise<void> {
+    const all = await db.activities.toArray();
+    const unread = all.filter((x) => !x.readByMe);
+    if (unread.length === 0) return;
+    await db.activities.bulkPut(unread.map((x) => ({ ...x, readByMe: true })));
   },
 };
 

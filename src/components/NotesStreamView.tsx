@@ -10,6 +10,7 @@ import { saveImageBlob } from '../storage/mediaService';
 import type { AnniversaryColorKey, QuickNote } from '../types/models';
 import { getTodayStr } from '../utils/dateUtils';
 import { useIsDarkTheme } from '../utils/useIsDarkTheme';
+import { AuthorStamp, InteractionPanel } from './CollabWidgets';
 import { CookieColorPicker } from './CookieColorPicker';
 import { CookieDatePicker } from './CookieDatePicker';
 import { ScrapbookCard, WASHI_TRIO, WashiTape } from './CuteIcons';
@@ -19,10 +20,16 @@ import { PhotoLightbox } from './PhotoLightbox';
 interface NotesStreamViewProps {
   notes: QuickNote[];
   activeJournalId: string;
+  currentUserId: string;
+  focusNoteId?: string | null;
+  onConsumeFocusNoteId?: () => void;
   composerOpen: boolean;
   onToggleComposer: (open: boolean) => void;
   onSaveNote: (note: QuickNote) => Promise<void>;
   onDeleteNote: (noteId: string) => Promise<void>;
+  onToggleNoteLike: (note: QuickNote) => Promise<void>;
+  onAddNoteComment: (note: QuickNote, text: string) => Promise<void>;
+  onDeleteNoteComment: (note: QuickNote, commentId: string) => Promise<void>;
 }
 
 const MOOD_EMOJIS = ['🧋', '🌸', '☕', '🍰', '🌙', '💕', '🐾', '✨'];
@@ -70,13 +77,40 @@ function applyDateStrToTimestamp(dateStr: string, originalTs: number): number {
 export function NotesStreamView({
   notes,
   activeJournalId,
+  currentUserId,
+  focusNoteId,
+  onConsumeFocusNoteId,
   composerOpen,
   onToggleComposer,
   onSaveNote,
   onDeleteNote,
+  onToggleNoteLike,
+  onAddNoteComment,
+  onDeleteNoteComment,
 }: NotesStreamViewProps) {
+  const noteCardRefs = useRef<Record<string, HTMLElement | null>>({});
+  const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
   const [selectedYear, setSelectedYear] = useState<string>('all');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
+
+  useEffect(() => {
+    if (!focusNoteId) return;
+    setSelectedYear('all');
+    setSelectedMonth('all');
+    setHighlightedNoteId(focusNoteId);
+    const t1 = window.setTimeout(() => {
+      noteCardRefs.current[focusNoteId]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }, 100);
+    const t2 = window.setTimeout(() => setHighlightedNoteId(null), 2600);
+    onConsumeFocusNoteId?.();
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [focusNoteId, onConsumeFocusNoteId]);
   const [content, setContent] = useState('');
   const [mood, setMood] = useState('🧋');
   const [paperColor, setPaperColor] = useState<AnniversaryColorKey>('butter');
@@ -544,12 +578,19 @@ export function NotesStreamView({
                   position={idx % 2 === 0 ? 'top-left' : 'top-right'}
                 />
                 <article
+                  ref={(el) => {
+                    noteCardRefs.current[note.id] = el;
+                  }}
                   style={{
                     backgroundColor: preset.bg,
-                    borderColor: preset.border,
-                    boxShadow: `0 3.5px 0 ${preset.shadow}, 0 8px 16px rgba(105,76,52,0.06)`,
+                    borderColor:
+                      highlightedNoteId === note.id ? '#E26255' : preset.border,
+                    boxShadow:
+                      highlightedNoteId === note.id
+                        ? '0 0 0 3px rgba(255, 164, 149, 0.45), 0 4px 16px rgba(105,76,52,0.12)'
+                        : `0 3.5px 0 ${preset.shadow}, 0 8px 16px rgba(105,76,52,0.06)`,
                   }}
-                  className="rounded-[20px] border-[1.7px] px-4 pb-3.5 pt-4"
+                  className="rounded-[20px] border-[1.7px] px-4 pb-3.5 pt-4 transition-shadow"
                 >
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <div className="inline-flex items-center gap-1.5">
@@ -608,6 +649,26 @@ export function NotesStreamView({
                       {note.content}
                     </p>
                   )}
+
+                  {/* 创建/编辑作者小记录 + 点赞评论 */}
+                  <div className="mt-3 space-y-2 border-t border-dashed border-[#DFCAB4]/75 pt-2.5">
+                    <AuthorStamp
+                      compact
+                      createdBy={note.createdBy}
+                      updatedBy={note.updatedBy}
+                      createdAt={note.createdAt}
+                      updatedAt={note.updatedAt}
+                    />
+                    <InteractionPanel
+                      compact
+                      likes={note.likes}
+                      comments={note.comments}
+                      currentUserId={currentUserId}
+                      onToggleLike={() => onToggleNoteLike(note)}
+                      onAddComment={(text) => onAddNoteComment(note, text)}
+                      onDeleteComment={(cid) => onDeleteNoteComment(note, cid)}
+                    />
+                  </div>
                 </article>
               </div>
             );

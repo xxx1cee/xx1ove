@@ -1,5 +1,6 @@
-import { ArrowLeft, Heart, Images, MapPin, Plus } from 'lucide-react';
+import { ArrowLeft, Heart, Images, MapPin, MessageCircle, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AuthorStamp, PartnerUpdatesCard } from '../components/CollabWidgets';
 import {
   AnniversaryBadgeIcon,
   CARD_FRAMES,
@@ -15,9 +16,11 @@ import { PhotoWallView } from '../components/PhotoWallView';
 import { createT } from '../i18n';
 import { getAnniversaryColorPreset } from '../storage/db';
 import type {
+  ActivityTargetType,
   AppSettings,
   JournalBook,
   JournalEvent,
+  PartnerActivity,
   QuickNote,
 } from '../types/models';
 import {
@@ -32,13 +35,35 @@ type EventsSubMode = 'events' | 'notes' | 'photos';
 interface EventsPageProps {
   events: JournalEvent[];
   notes: QuickNote[];
+  activities: PartnerActivity[];
+  currentUserId: string;
   settings: AppSettings;
   activeJournal: JournalBook;
   journalEventCounts: Record<string, number>;
+  focusNoteId?: string | null;
+  onConsumeFocusNoteId?: () => void;
+  syncBusy?: boolean;
+  onSyncNow?: () => void;
+  resolveActivityItem: (
+    targetType: ActivityTargetType,
+    targetId: string,
+  ) => {
+    likedByMe: boolean;
+    likeCount: number;
+    commentCount: number;
+    exists: boolean;
+  };
+  onOpenActivityTarget: (act: PartnerActivity) => void;
+  onToggleActivityLike: (act: PartnerActivity) => Promise<void>;
+  onQuickActivityComment: (act: PartnerActivity, text: string) => Promise<void>;
+  onMarkAllActivitiesRead: () => Promise<void>;
   onSelectEvent: (eventId: string) => void;
   onCreateEvent: () => void;
   onSaveNote: (note: QuickNote) => Promise<void>;
   onDeleteNote: (noteId: string) => Promise<void>;
+  onToggleNoteLike: (note: QuickNote) => Promise<void>;
+  onAddNoteComment: (note: QuickNote, text: string) => Promise<void>;
+  onDeleteNoteComment: (note: QuickNote, commentId: string) => Promise<void>;
   onOpenBannerManager: () => void;
   onSwitchJournal: (journalId: string) => Promise<void>;
   onSwitchToProfile: () => void;
@@ -48,13 +73,27 @@ interface EventsPageProps {
 export function EventsPage({
   events,
   notes,
+  activities,
+  currentUserId,
   settings,
   activeJournal,
   journalEventCounts,
+  focusNoteId,
+  onConsumeFocusNoteId,
+  syncBusy,
+  onSyncNow,
+  resolveActivityItem,
+  onOpenActivityTarget,
+  onToggleActivityLike,
+  onQuickActivityComment,
+  onMarkAllActivitiesRead,
   onSelectEvent,
   onCreateEvent,
   onSaveNote,
   onDeleteNote,
+  onToggleNoteLike,
+  onAddNoteComment,
+  onDeleteNoteComment,
   onOpenBannerManager,
   onSwitchJournal,
   onSwitchToProfile,
@@ -72,6 +111,18 @@ export function EventsPage({
   const manualScrollLockUntilRef = useRef<number>(0);
   const isDark = useIsDarkTheme();
   const t = createT(settings.language);
+  const partnerInfo = settings.accountSpace?.partner;
+  const isSyncedPartner = Boolean(
+    partnerInfo &&
+      settings.accountSpace?.cloudSync?.token &&
+      settings.accountSpace?.cloudSync?.coupleId,
+  );
+
+  useEffect(() => {
+    if (focusNoteId) {
+      setSubMode('notes');
+    }
+  }, [focusNoteId]);
 
   const featuredBanners = useMemo(() => {
     const ids = Array.isArray(settings.featuredBannerIds)
@@ -336,10 +387,16 @@ export function EventsPage({
         <NotesStreamView
           notes={notes}
           activeJournalId={activeJournal.id}
+          currentUserId={currentUserId}
+          focusNoteId={focusNoteId}
+          onConsumeFocusNoteId={onConsumeFocusNoteId}
           composerOpen={noteComposerOpen}
           onToggleComposer={setNoteComposerOpen}
           onSaveNote={onSaveNote}
           onDeleteNote={onDeleteNote}
+          onToggleNoteLike={onToggleNoteLike}
+          onAddNoteComment={onAddNoteComment}
+          onDeleteNoteComment={onDeleteNoteComment}
         />
       ) : subMode === 'photos' ? (
         <PhotoWallView
@@ -349,6 +406,25 @@ export function EventsPage({
         />
       ) : (
         <>
+      {/* 首页伴侣最近更新动态卡：点击直达查看，支持直接点赞与快捷评论 */}
+      {(isSyncedPartner || activities.length > 0) && (
+        <div className="px-4 pb-2 pt-1">
+          <PartnerUpdatesCard
+            activities={activities}
+            currentUserId={currentUserId}
+            partnerNickname={partnerInfo?.nickname}
+            isSyncedPartner={isSyncedPartner}
+            syncBusy={syncBusy}
+            resolveItemInteraction={resolveActivityItem}
+            onSyncNow={onSyncNow}
+            onOpenTarget={onOpenActivityTarget}
+            onToggleLike={onToggleActivityLike}
+            onQuickComment={onQuickActivityComment}
+            onMarkAllRead={onMarkAllActivitiesRead}
+          />
+        </div>
+      )}
+
       {/* 顶部筛选：年份按钮下方带异色小字篇数 */}
       {yearGroups.length > 0 && (
         <div className="px-4 pb-2 pt-1">
@@ -540,10 +616,10 @@ export function EventsPage({
                                     onSelectEvent(event.id);
                                   }
                                 }}
-                                className="group h-[368px] cursor-pointer transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5"
+                                className="group min-h-[378px] cursor-pointer transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5"
                                 innerClassName="flex flex-col overflow-hidden rounded-[21px]"
                               >
-                                <div className="relative h-[252px] w-full shrink-0 overflow-hidden bg-[#FFFDF9]">
+                                <div className="relative h-[244px] w-full shrink-0 overflow-hidden bg-[#FFFDF9]">
                                   <div className="absolute inset-x-0 bottom-[2px] top-0 overflow-hidden bg-[#F5EBDC]">
                                     <EventMediaImage
                                       mediaId={coverId}
@@ -587,6 +663,32 @@ export function EventsPage({
                                   <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-[#70584A]">
                                     {event.summary || event.content || '点开翻阅这段回忆'}
                                   </p>
+                                  <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-dashed border-[#EFE5D7] pt-2">
+                                    <AuthorStamp
+                                      compact
+                                      createdBy={event.createdBy}
+                                      updatedBy={event.updatedBy}
+                                      createdAt={event.createdAt}
+                                      updatedAt={event.updatedAt}
+                                    />
+                                    {((event.likes?.length ?? 0) > 0 ||
+                                      (event.comments?.length ?? 0) > 0) && (
+                                      <div className="flex shrink-0 items-center gap-2 font-journal-num text-[11px] font-extrabold text-[#8A7060]">
+                                        {(event.likes?.length ?? 0) > 0 && (
+                                          <span className="inline-flex items-center gap-0.5 text-[#D9594C]">
+                                            <Heart className="h-3 w-3 fill-[#FF7A68] text-[#E26255]" />
+                                            {event.likes?.length}
+                                          </span>
+                                        )}
+                                        {(event.comments?.length ?? 0) > 0 && (
+                                          <span className="inline-flex items-center gap-0.5">
+                                            <MessageCircle className="h-3 w-3" />
+                                            {event.comments?.length}
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
                                 </div>
                               </ScrapbookCard>
                             </div>

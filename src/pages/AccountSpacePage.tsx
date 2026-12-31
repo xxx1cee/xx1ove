@@ -82,7 +82,9 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
   const [outgoingInvite, setOutgoingInvite] = useState<PartnerInvite | null>(
     space.pendingInvite?.direction === 'outgoing' ? space.pendingInvite : null,
   );
-  const [coupleId, setCoupleId] = useState<string | null>(null);
+  const [coupleId, setCoupleId] = useState<string | null>(
+    space.cloudSync?.coupleId ?? null,
+  );
   const [pendingMediaCount, setPendingMediaCount] = useState(0);
   const [inviteTargetCode, setInviteTargetCode] = useState('');
   const [syncBusy, setSyncBusy] = useState(false);
@@ -132,6 +134,7 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
         cloudSync: {
           serverUrl: serverUrl.trim() || DEFAULT_CLOUD_SYNC_URL,
           token: effectiveToken,
+          coupleId: res.user.coupleId ?? null,
           lastSyncAt: space.cloudSync?.lastSyncAt,
         },
       },
@@ -161,6 +164,16 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
     void refreshCloudStatus(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 已登录但尚未完成伴侣绑定时，每 6 秒静默轮询一次，让邀请与同意自动出现无需手动点刷新
+  useEffect(() => {
+    if (!token || partner) return;
+    const timer = window.setInterval(() => {
+      void refreshCloudStatus(true);
+    }, 6000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, partner, serverUrl]);
 
   const handleSendCode = async () => {
     const cleanEmail = email.trim().toLowerCase();
@@ -213,6 +226,39 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
         await applyCloudOverview(res, res.token);
         setPassword('');
         showToast('登录成功');
+        if (res.token && res.user.coupleId) {
+          void runCoupleRelaySync(serverUrl, res.token, res.user.coupleId, res.user.id)
+            .then(() =>
+              settingsRepo.save({
+                accountSpace: {
+                  ...space,
+                  account: {
+                    id: res.user.id,
+                    nickname: res.user.nickname,
+                    identifier: res.user.email,
+                    inviteCode: res.user.inviteCode,
+                    loggedInAt: Date.now(),
+                    cloudBacked: true,
+                  },
+                  partner: res.partner
+                    ? {
+                        id: res.partner.id,
+                        nickname: res.partner.nickname,
+                        code: res.partner.code,
+                        boundAt: Date.now(),
+                      }
+                    : null,
+                  cloudSync: {
+                    serverUrl: serverUrl.trim() || DEFAULT_CLOUD_SYNC_URL,
+                    token: res.token,
+                    coupleId: res.user.coupleId,
+                    lastSyncAt: Date.now(),
+                  },
+                },
+              }),
+            )
+            .catch(() => {});
+        }
       }
       setServerHealth('online');
     } catch (err) {
@@ -254,7 +300,51 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
     try {
       const res = await respondPartnerInviteCloud(serverUrl, token, inviteId, accept);
       await applyCloudOverview(res, token);
-      showToast(accept ? '已同意并绑定双人空间' : '已拒绝邀请');
+      if (accept && res.user.coupleId) {
+        try {
+          const syncRes = await runCoupleRelaySync(
+            serverUrl,
+            token,
+            res.user.coupleId,
+            res.user.id,
+          );
+          await settingsRepo.save({
+            accountSpace: {
+              ...settings.accountSpace,
+              account: {
+                id: res.user.id,
+                nickname: res.user.nickname,
+                identifier: res.user.email,
+                inviteCode: res.user.inviteCode,
+                loggedInAt: space.account?.loggedInAt ?? Date.now(),
+                cloudBacked: true,
+              },
+              partner: res.partner
+                ? {
+                    id: res.partner.id,
+                    nickname: res.partner.nickname,
+                    code: res.partner.code,
+                    boundAt: Date.now(),
+                  }
+                : null,
+              pendingInvite: null,
+              cloudSync: {
+                serverUrl: serverUrl.trim() || DEFAULT_CLOUD_SYNC_URL,
+                token,
+                coupleId: res.user.coupleId,
+                lastSyncAt: Date.now(),
+              },
+            },
+          });
+          showToast(
+            `已绑定双人空间，同步 ${syncRes.pulledOps + syncRes.pushedOps} 条记录`,
+          );
+        } catch {
+          showToast('已同意并绑定双人空间');
+        }
+      } else {
+        showToast(accept ? '已同意并绑定双人空间' : '已拒绝邀请');
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : '处理失败');
     } finally {
@@ -305,6 +395,7 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
           cloudSync: {
             serverUrl: serverUrl.trim() || DEFAULT_CLOUD_SYNC_URL,
             token,
+            coupleId,
             lastSyncAt: Date.now(),
           },
         },

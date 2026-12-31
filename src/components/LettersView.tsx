@@ -16,6 +16,7 @@ import {
 import type { AnniversaryColorKey, LoveLetter } from '../types/models';
 import { diffDays, getTodayStr } from '../utils/dateUtils';
 import { useIsDarkTheme } from '../utils/useIsDarkTheme';
+import { AuthorStamp } from './CollabWidgets';
 import { CookieColorPicker } from './CookieColorPicker';
 import { CookieDatePicker } from './CookieDatePicker';
 import {
@@ -324,6 +325,16 @@ export function LettersView({
                           <span>轻点拆开信封</span>
                         </span>
                       )}
+                    </div>
+
+                    <div className="mt-2.5 flex justify-center">
+                      <AuthorStamp
+                        compact
+                        createdBy={letter.createdBy}
+                        updatedBy={letter.updatedBy}
+                        createdAt={letter.createdAt}
+                        updatedAt={letter.updatedAt}
+                      />
                     </div>
                   </div>
                 </article>

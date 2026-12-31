@@ -8,6 +8,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { AuthorStamp, InteractionPanel } from '../components/CollabWidgets';
 import {
   PhotoWaveBottom,
   pickFrameVariant,
@@ -25,9 +26,13 @@ import { formatFullDateRange, getShortCalendarLabel } from '../utils/dateUtils';
 
 interface EventDetailPageProps {
   event: JournalEvent;
+  currentUserId: string;
   onBack: () => void;
   onEdit: (event: JournalEvent) => void;
   onUpdateEvent: (event: JournalEvent) => Promise<void>;
+  onToggleLike: (event: JournalEvent) => Promise<void>;
+  onAddComment: (event: JournalEvent, text: string) => Promise<void>;
+  onDeleteComment: (event: JournalEvent, commentId: string) => Promise<void>;
   onDelete: (eventId: string) => Promise<void>;
   onJumpToCalendar: (dateStr: string) => void;
   onJumpToPlan?: (planId: string) => void;
@@ -35,9 +40,13 @@ interface EventDetailPageProps {
 
 export function EventDetailPage({
   event,
+  currentUserId,
   onBack,
   onEdit,
   onUpdateEvent,
+  onToggleLike,
+  onAddComment,
+  onDeleteComment,
   onDelete,
   onJumpToCalendar,
   onJumpToPlan,
@@ -261,6 +270,16 @@ export function EventDetailPage({
               {event.content}
             </div>
           )}
+
+          {/* 小块作者与编辑记录印记 */}
+          <div className="mt-4 border-t border-dashed border-[#E6D6C2] pt-3">
+            <AuthorStamp
+              createdBy={event.createdBy}
+              updatedBy={event.updatedBy}
+              createdAt={event.createdAt}
+              updatedAt={event.updatedAt}
+            />
+          </div>
         </ScrapbookCard>
 
         {/* 照片记录：只框住照片本身，文字作为紧贴照片下方的一个独立小框 */}
@@ -367,6 +386,20 @@ export function EventDetailPage({
             </div>
           </section>
         )}
+
+        {/* 双人点赞与评论互动区 */}
+        <section aria-label="点赞与评论">
+          <div className="cookie-card-warm rounded-[22px] p-4">
+            <InteractionPanel
+              likes={event.likes}
+              comments={event.comments}
+              currentUserId={currentUserId}
+              onToggleLike={() => onToggleLike(event)}
+              onAddComment={(text) => onAddComment(event, text)}
+              onDeleteComment={(cid) => onDeleteComment(event, cid)}
+            />
+          </div>
+        </section>
       </div>
 
       {/* 删除确认弹层 */}

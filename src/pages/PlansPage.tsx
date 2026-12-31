@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AuthorStamp, InteractionPanel } from '../components/CollabWidgets';
 import { CookieDatePicker } from '../components/CookieDatePicker';
 import {
   CuteTiltCheckIcon,
@@ -49,11 +50,17 @@ interface PlansPageProps {
   plans: LovePlan[];
   letters: LoveLetter[];
   activeJournalId: string;
+  currentUserId: string;
   language?: AppLanguage;
   focusPlanId?: string | null;
   onConsumeFocusPlanId?: () => void;
+  focusLetterId?: string | null;
+  onConsumeFocusLetterId?: () => void;
   onSavePlan: (plan: LovePlan) => Promise<void>;
   onDeletePlan: (planId: string) => Promise<void>;
+  onTogglePlanLike: (plan: LovePlan) => Promise<void>;
+  onAddPlanComment: (plan: LovePlan, text: string) => Promise<void>;
+  onDeletePlanComment: (plan: LovePlan, commentId: string) => Promise<void>;
   onSaveLetter: (letter: LoveLetter) => Promise<void>;
   onDeleteLetter: (letterId: string) => Promise<void>;
   onConvertPlanToEvent: (plan: LovePlan) => void;
@@ -93,11 +100,17 @@ export function PlansPage({
   plans,
   letters,
   activeJournalId,
+  currentUserId,
   language,
   focusPlanId,
   onConsumeFocusPlanId,
+  focusLetterId,
+  onConsumeFocusLetterId,
   onSavePlan,
   onDeletePlan,
+  onTogglePlanLike,
+  onAddPlanComment,
+  onDeletePlanComment,
   onSaveLetter,
   onDeleteLetter,
   onConvertPlanToEvent,
@@ -157,6 +170,12 @@ export function PlansPage({
     }, 80);
     onConsumeFocusPlanId?.();
   }, [focusPlanId, onConsumeFocusPlanId]);
+
+  useEffect(() => {
+    if (!focusLetterId) return;
+    setSubMode('letters');
+    onConsumeFocusLetterId?.();
+  }, [focusLetterId, onConsumeFocusLetterId]);
 
   const visiblePlans = useMemo(() => {
     if (filter === 'all') return plans;
@@ -786,6 +805,23 @@ export function PlansPage({
                           {stats.done}/{stats.total} 项
                         </span>
                       </div>
+
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <AuthorStamp
+                          compact
+                          createdBy={plan.createdBy}
+                          updatedBy={plan.updatedBy}
+                          createdAt={plan.createdAt}
+                          updatedAt={plan.updatedAt}
+                        />
+                        {((plan.likes?.length ?? 0) > 0 || (plan.comments?.length ?? 0) > 0) && (
+                          <span className="shrink-0 font-journal-num text-[10.5px] font-extrabold text-[#8A7060]">
+                            {(plan.likes?.length ?? 0) > 0 ? `♥ ${plan.likes?.length}` : ''}
+                            {(plan.likes?.length ?? 0) > 0 && (plan.comments?.length ?? 0) > 0 ? ' · ' : ''}
+                            {(plan.comments?.length ?? 0) > 0 ? `评 ${plan.comments?.length}` : ''}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -1079,6 +1115,18 @@ export function PlansPage({
                             <span>一键转为事件手账</span>
                           </button>
                         )}
+                      </div>
+
+                      <div className="mt-3 border-t border-dashed border-[#E4D4C0] pt-3">
+                        <InteractionPanel
+                          compact
+                          likes={plan.likes}
+                          comments={plan.comments}
+                          currentUserId={currentUserId}
+                          onToggleLike={() => onTogglePlanLike(plan)}
+                          onAddComment={(text) => onAddPlanComment(plan, text)}
+                          onDeleteComment={(cid) => onDeletePlanComment(plan, cid)}
+                        />
                       </div>
                     </div>
                   )}

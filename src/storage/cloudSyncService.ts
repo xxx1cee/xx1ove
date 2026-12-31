@@ -1,7 +1,11 @@
 import type {
+  AuthorRef,
+  InteractionComment,
+  InteractionLike,
   JournalEvent,
   LoveLetter,
   LovePlan,
+  PartnerActivity,
   PartnerInvite,
   QuickNote,
 } from '../types/models';
@@ -249,11 +253,61 @@ export interface RelaySyncResult {
   sentMedia: number;
 }
 
+type CollaborativeFields = {
+  createdBy?: AuthorRef;
+  updatedBy?: AuthorRef;
+  likes?: InteractionLike[];
+  comments?: InteractionComment[];
+  updatedAt: number;
+};
+
+/** 合并双人并发编辑后的点赞、评论与作者印记，避免覆盖对方互动 */
+export function mergeCollaborativeEntity<T extends CollaborativeFields>(
+  local: T | undefined,
+  incoming: T,
+  senderUserId: string,
+): T {
+  if (!local) return incoming;
+  const base = (incoming.updatedAt ?? 0) >= (local.updatedAt ?? 0) ? incoming : local;
+
+  // 评论按 id 去重并集，按时间正序排列，绝不丢失双方任何一条评论
+  const commentMap = new Map<string, InteractionComment>();
+  for (const c of local.comments ?? []) commentMap.set(c.id, c);
+  for (const c of incoming.comments ?? []) commentMap.set(c.id, c);
+  const mergedComments = Array.from(commentMap.values()).sort(
+    (a, b) => a.createdAt - b.createdAt,
+  );
+
+  // 点赞保留其他用户的状态，senderUserId 的点赞以 incoming 最新状态为准
+  const likeMap = new Map<string, InteractionLike>();
+  for (const l of local.likes ?? []) {
+    if (l.userId !== senderUserId) likeMap.set(l.userId, l);
+  }
+  for (const l of incoming.likes ?? []) {
+    likeMap.set(l.userId, l);
+  }
+  const mergedLikes = Array.from(likeMap.values()).sort(
+    (a, b) => a.createdAt - b.createdAt,
+  );
+
+  return {
+    ...base,
+    createdBy: local.createdBy ?? incoming.createdBy,
+    updatedBy:
+      (incoming.updatedAt ?? 0) >= (local.updatedAt ?? 0)
+        ? (incoming.updatedBy ?? local.updatedBy)
+        : (local.updatedBy ?? incoming.updatedBy),
+    likes: mergedLikes.length > 0 ? mergedLikes : undefined,
+    comments: mergedComments.length > 0 ? mergedComments : undefined,
+    updatedAt: Math.max(local.updatedAt ?? 0, incoming.updatedAt ?? 0),
+  };
+}
+
 /**
  * 执行一次完整的双人中转双向同步：
- * 1. 拉取伴侣的新增/编辑/删除变更
+ * 1. 拉取伴侣的新增/编辑/删除变更与互动动态
  * 2. 下载待签收照片并无损存入本机后，立刻发送 ACK 让云端物理删除照片分片（签收即焚）
- * 3. 推送本机最新变更与待中转的新照片
+ * 3. 推送本机最新变更、互动动态与待中转的新照片
  */
 export async function runCoupleRelaySync(
   serverUrl: string,
@@ -271,7 +325,7 @@ export async function runCoupleRelaySync(
     ops: Array<{
       seq: number;
       senderUserId: string;
-      entityType: 'event' | 'plan' | 'note' | 'letter';
+      entityType: 'event' | 'plan' | 'note' | 'letter' | 'activity';
       entityId: string;
       action: 'upsert' | 'delete';
       payload: unknown;
@@ -318,7 +372,7 @@ export async function runCoupleRelaySync(
     relayedSet.add(pm.mediaId);
   }
 
-  // 3. 将伴侣发来的文本/记录变更合入本机（同 ID 取 updatedAt 更新的）
+  // 3. 将伴侣发来的文本/记录变更与动态合入本机（自动合并双方点赞评论）
   let pulledOps = 0;
   for (const op of pullRes.ops) {
     if (op.senderUserId === myUserId) continue;
@@ -328,9 +382,7 @@ export async function runCoupleRelaySync(
       } else if (op.payload) {
         const incoming = op.payload as JournalEvent;
         const local = await db.events.get(incoming.id);
-        if (!local || (incoming.updatedAt ?? 0) >= (local.updatedAt ?? 0)) {
-          await db.events.put(incoming);
-        }
+        await db.events.put(mergeCollaborativeEntity(local, incoming, op.senderUserId));
       }
       pulledOps += 1;
     } else if (op.entityType === 'plan') {
@@ -339,9 +391,7 @@ export async function runCoupleRelaySync(
       } else if (op.payload) {
         const incoming = op.payload as LovePlan;
         const local = await db.plans.get(incoming.id);
-        if (!local || (incoming.updatedAt ?? 0) >= (local.updatedAt ?? 0)) {
-          await db.plans.put(incoming);
-        }
+        await db.plans.put(mergeCollaborativeEntity(local, incoming, op.senderUserId));
       }
       pulledOps += 1;
     } else if (op.entityType === 'note') {
@@ -350,9 +400,7 @@ export async function runCoupleRelaySync(
       } else if (op.payload) {
         const incoming = op.payload as QuickNote;
         const local = await db.notes.get(incoming.id);
-        if (!local || (incoming.updatedAt ?? 0) >= (local.updatedAt ?? 0)) {
-          await db.notes.put(incoming);
-        }
+        await db.notes.put(mergeCollaborativeEntity(local, incoming, op.senderUserId));
       }
       pulledOps += 1;
     } else if (op.entityType === 'letter') {
@@ -361,26 +409,35 @@ export async function runCoupleRelaySync(
       } else if (op.payload) {
         const incoming = op.payload as LoveLetter;
         const local = await db.letters.get(incoming.id);
-        if (!local || (incoming.updatedAt ?? 0) >= (local.updatedAt ?? 0)) {
-          await db.letters.put(incoming);
-        }
+        await db.letters.put(mergeCollaborativeEntity(local, incoming, op.senderUserId));
+      }
+      pulledOps += 1;
+    } else if (op.entityType === 'activity' && op.payload) {
+      const incoming = op.payload as PartnerActivity;
+      const existing = await db.activities.get(incoming.id);
+      if (!existing) {
+        await db.activities.put({
+          ...incoming,
+          readByMe: false,
+        });
       }
       pulledOps += 1;
     }
   }
 
-  // 4. 收集本机新增/修改的记录并推送至中转站
+  // 4. 收集本机新增/修改的记录与动态并推送至中转站（跳过内置演示数据）
   const pushThreshold = cursor.lastPushAt;
   const now = Date.now();
-  const [events, plans, notes, letters] = await Promise.all([
+  const [events, plans, notes, letters, activities] = await Promise.all([
     db.events.toArray(),
     db.plans.toArray(),
     db.notes.toArray(),
     db.letters.toArray(),
+    db.activities.toArray(),
   ]);
 
   const opsToPush: Array<{
-    entityType: 'event' | 'plan' | 'note' | 'letter';
+    entityType: 'event' | 'plan' | 'note' | 'letter' | 'activity';
     entityId: string;
     action: 'upsert';
     payload: unknown;
@@ -389,6 +446,7 @@ export async function runCoupleRelaySync(
   const referencedMediaToSend = new Set<string>();
 
   for (const ev of events) {
+    if (ev.isDemo) continue;
     if ((ev.updatedAt ?? 0) > pushThreshold) {
       opsToPush.push({
         entityType: 'event',
@@ -402,6 +460,7 @@ export async function runCoupleRelaySync(
     }
   }
   for (const p of plans) {
+    if (p.isDemo) continue;
     if ((p.updatedAt ?? 0) > pushThreshold) {
       opsToPush.push({
         entityType: 'plan',
@@ -416,6 +475,7 @@ export async function runCoupleRelaySync(
     }
   }
   for (const n of notes) {
+    if (n.isDemo) continue;
     if ((n.updatedAt ?? 0) > pushThreshold) {
       opsToPush.push({
         entityType: 'note',
@@ -428,6 +488,7 @@ export async function runCoupleRelaySync(
     }
   }
   for (const l of letters) {
+    if (l.isDemo) continue;
     if ((l.updatedAt ?? 0) > pushThreshold) {
       opsToPush.push({
         entityType: 'letter',
@@ -435,6 +496,17 @@ export async function runCoupleRelaySync(
         action: 'upsert',
         payload: l,
         updatedAt: l.updatedAt,
+      });
+    }
+  }
+  for (const act of activities) {
+    if (act.actorUserId === myUserId && (act.updatedAt ?? act.createdAt) > pushThreshold) {
+      opsToPush.push({
+        entityType: 'activity',
+        entityId: act.id,
+        action: 'upsert',
+        payload: act,
+        updatedAt: act.updatedAt ?? act.createdAt,
       });
     }
   }

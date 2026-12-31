@@ -10,6 +10,7 @@ export type AppLanguage = 'zh-CN' | 'zh-TW' | 'en';
 export interface CloudSyncConfig {
   serverUrl: string;
   token?: string;
+  coupleId?: string | null;
   deviceId?: string;
   lastSyncAt?: number;
 }
@@ -102,6 +103,43 @@ export interface MediaAsset {
   createdAt: number;
 }
 
+export interface AuthorRef {
+  userId?: string;
+  nickname: string;
+}
+
+export interface InteractionLike {
+  userId: string;
+  nickname: string;
+  createdAt: number;
+}
+
+export interface InteractionComment {
+  id: string;
+  userId: string;
+  nickname: string;
+  text: string;
+  createdAt: number;
+}
+
+export type ActivityTargetType = 'event' | 'note' | 'plan' | 'letter';
+export type ActivityAction = 'create' | 'edit' | 'like' | 'comment';
+
+export interface PartnerActivity {
+  id: string;
+  journalId?: string;
+  actorUserId: string;
+  actorNickname: string;
+  action: ActivityAction;
+  targetType: ActivityTargetType;
+  targetId: string;
+  targetTitle: string;
+  snippet?: string;
+  createdAt: number;
+  updatedAt: number;
+  readByMe?: boolean;
+}
+
 export interface JournalEvent {
   id: string;
   journalId?: string; // 所属手账本 ID（缺省归属默认手账本）
@@ -117,6 +155,10 @@ export interface JournalEvent {
   location?: string;
   sourcePlanId?: string;
   accentColor?: string;
+  createdBy?: AuthorRef;
+  updatedBy?: AuthorRef;
+  likes?: InteractionLike[];
+  comments?: InteractionComment[];
   isDemo?: boolean;
   createdAt: number;
   updatedAt: number;
@@ -161,6 +203,10 @@ export interface LovePlan {
   items: PlanChecklistItem[];
   overallFeedback: string;
   convertedEventId?: string;
+  createdBy?: AuthorRef;
+  updatedBy?: AuthorRef;
+  likes?: InteractionLike[];
+  comments?: InteractionComment[];
   isDemo?: boolean;
   createdAt: number;
   updatedAt: number;
@@ -173,6 +219,10 @@ export interface QuickNote {
   mood?: string; // 可爱心情贴纸 emoji
   paperColor?: AnniversaryColorKey; // 便利贴纸颜色（预设或色轮 Hex）
   photoMediaId?: string; // 可选：随手附 1 张小图
+  createdBy?: AuthorRef;
+  updatedBy?: AuthorRef;
+  likes?: InteractionLike[];
+  comments?: InteractionComment[];
   isDemo?: boolean;
   createdAt: number;
   updatedAt: number;
@@ -190,6 +240,10 @@ export interface LoveLetter {
   sealIcon?: string; // 火漆印章小图案
   openedAt?: number; // 首次拆封时间戳
   replyNote?: string; // 信件下方的回信 / 读后批注
+  createdBy?: AuthorRef;
+  updatedBy?: AuthorRef;
+  likes?: InteractionLike[];
+  comments?: InteractionComment[];
   isDemo?: boolean;
   createdAt: number;
   updatedAt: number;

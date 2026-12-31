@@ -14,11 +14,18 @@ import { PlansPage } from './pages/PlansPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SettingsPage, type SettingsSubPage } from './pages/SettingsPage';
 import {
+  DEFAULT_CLOUD_SYNC_URL,
+  runCoupleRelaySync,
+} from './storage/cloudSyncService';
+import {
+  activityRepo,
+  createId,
   db,
   DEFAULT_JOURNAL_BOOK,
   DEFAULT_SETTINGS,
   deleteJournalBook,
   eventRepo,
+  getCurrentActor,
   letterRepo,
   normalizeSettings,
   noteRepo,
@@ -29,11 +36,13 @@ import {
 import { ensureDemoSeeded } from './storage/seedDemo';
 import type {
   ActiveTab,
+  ActivityTargetType,
   EventDraft,
   JournalBook,
   JournalEvent,
   LoveLetter,
   LovePlan,
+  PartnerActivity,
   QuickNote,
 } from './types/models';
 import { getTodayStr } from './utils/dateUtils';
@@ -58,7 +67,11 @@ export function App() {
   const [bannerModalOpen, setBannerModalOpen] = useState(false);
   const [calendarFocusDate, setCalendarFocusDate] = useState<string | null>(null);
   const [focusPlanId, setFocusPlanId] = useState<string | null>(null);
+  const [focusLetterId, setFocusLetterId] = useState<string | null>(null);
+  const [focusNoteId, setFocusNoteId] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
   const [unlockedJournalIds, setUnlockedJournalIds] = useState<Record<string, boolean>>({});
+  const autoSyncTimerRef = useRef<number | null>(null);
 
   const editorBackHandlerRef = useRef<(() => void) | null>(null);
   const navStateRef = useRef({ route, history, bannerModalOpen });
@@ -154,6 +167,11 @@ export function App() {
     [],
     [] as LoveLetter[],
   );
+  const allActivities = useLiveQuery(
+    async () => activityRepo.listAll(),
+    [],
+    [] as PartnerActivity[],
+  );
   const settings = useLiveQuery(
     async () => normalizeSettings(await db.settings.get('main')),
     [],
@@ -227,6 +245,63 @@ export function App() {
     () => allLetters.filter((l) => resolveJournalId(l.journalId) === activeJournal.id),
     [allLetters, activeJournal.id],
   );
+
+  const activeActivities = useMemo(
+    () =>
+      allActivities.filter(
+        (a) => !a.journalId || resolveJournalId(a.journalId) === activeJournal.id,
+      ),
+    [allActivities, activeJournal.id],
+  );
+
+  const currentActor = useMemo(() => getCurrentActor(settings), [settings]);
+
+  const triggerCoupleSync = useCallback(async () => {
+    const latestSettings = await settingsRepo.get();
+    const space = latestSettings.accountSpace;
+    const cloud = space?.cloudSync;
+    const acc = space?.account;
+    if (!cloud?.token || !cloud.coupleId || !acc?.id || !space?.partner) return;
+    setSyncBusy(true);
+    try {
+      const serverUrl = cloud.serverUrl || DEFAULT_CLOUD_SYNC_URL;
+      await runCoupleRelaySync(serverUrl, cloud.token, cloud.coupleId, acc.id);
+      await settingsRepo.save({
+        accountSpace: {
+          ...space,
+          cloudSync: {
+            ...cloud,
+            lastSyncAt: Date.now(),
+          },
+        },
+      });
+    } catch {
+      // 网络离线时静默保留本机数据，待下次联网再同步
+    } finally {
+      setSyncBusy(false);
+    }
+  }, []);
+
+  const scheduleAutoSync = useCallback(() => {
+    if (autoSyncTimerRef.current) {
+      window.clearTimeout(autoSyncTimerRef.current);
+    }
+    autoSyncTimerRef.current = window.setTimeout(() => {
+      autoSyncTimerRef.current = null;
+      void triggerCoupleSync();
+    }, 1200);
+  }, [triggerCoupleSync]);
+
+  // 已绑定伴侣时，进入 App 时静默拉取一次最新动态
+  const hasPartnerCouple = Boolean(
+    settings.accountSpace?.partner &&
+      settings.accountSpace?.cloudSync?.token &&
+      settings.accountSpace?.cloudSync?.coupleId,
+  );
+  useEffect(() => {
+    if (!ready || !hasPartnerCouple) return;
+    void triggerCoupleSync();
+  }, [ready, hasPartnerCouple, triggerCoupleSync]);
 
   const journalEventCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -305,17 +380,37 @@ export function App() {
 
   const handleSaveEvent = async (event: JournalEvent) => {
     const existing = await eventRepo.getById(event.id);
+    const actor = getCurrentActor(settings);
+    const now = Date.now();
     const toSave: JournalEvent = existing
       ? {
           ...event,
           journalId: resolveJournalId(existing.journalId ?? event.journalId),
           createdAt: existing.createdAt,
+          createdBy: existing.createdBy ?? actor,
+          updatedBy: actor,
+          likes: existing.likes,
+          comments: existing.comments,
+          updatedAt: now,
         }
       : {
           ...event,
           journalId: event.journalId ?? activeJournal.id,
+          createdBy: actor,
+          updatedBy: actor,
+          updatedAt: now,
         };
     await eventRepo.save(toSave);
+    await activityRepo.record({
+      journalId: toSave.journalId,
+      actorUserId: actor.userId,
+      actorNickname: actor.nickname,
+      action: existing ? 'edit' : 'create',
+      targetType: 'event',
+      targetId: toSave.id,
+      targetTitle: toSave.title || '未命名事件',
+      snippet: toSave.summary || toSave.content?.slice(0, 40) || undefined,
+    });
 
     if (toSave.sourcePlanId) {
       const sourcePlan = await db.plans.get(toSave.sourcePlanId);
@@ -324,10 +419,12 @@ export function App() {
           ...sourcePlan,
           status: 'completed',
           convertedEventId: toSave.id,
+          updatedBy: actor,
           updatedAt: Date.now(),
         });
       }
     }
+    scheduleAutoSync();
 
     // 保存编辑后直接替换当前编辑路由为详情页，保证返回栈不会又退回编辑器
     setRoute({ kind: 'detail', eventId: toSave.id });
@@ -338,6 +435,367 @@ export function App() {
       }
       return prev;
     });
+  };
+
+  const handleUpdateEventInline = async (updated: JournalEvent) => {
+    const existing = await eventRepo.getById(updated.id);
+    const actor = getCurrentActor(settings);
+    const toSave: JournalEvent = {
+      ...updated,
+      createdBy: existing?.createdBy ?? updated.createdBy ?? actor,
+      updatedBy: actor,
+      updatedAt: Date.now(),
+    };
+    await eventRepo.save(toSave);
+    await activityRepo.record({
+      journalId: toSave.journalId,
+      actorUserId: actor.userId,
+      actorNickname: actor.nickname,
+      action: 'edit',
+      targetType: 'event',
+      targetId: toSave.id,
+      targetTitle: toSave.title || '未命名事件',
+    });
+    scheduleAutoSync();
+  };
+
+  const handleSaveNoteWithMeta = async (note: QuickNote) => {
+    const existing = await db.notes.get(note.id);
+    const actor = getCurrentActor(settings);
+    const toSave: QuickNote = {
+      ...note,
+      journalId: resolveJournalId(existing?.journalId ?? note.journalId ?? activeJournal.id),
+      createdBy: existing?.createdBy ?? note.createdBy ?? actor,
+      updatedBy: actor,
+      likes: existing?.likes ?? note.likes,
+      comments: existing?.comments ?? note.comments,
+      updatedAt: Date.now(),
+    };
+    await noteRepo.save(toSave);
+    await activityRepo.record({
+      journalId: toSave.journalId,
+      actorUserId: actor.userId,
+      actorNickname: actor.nickname,
+      action: existing ? 'edit' : 'create',
+      targetType: 'note',
+      targetId: toSave.id,
+      targetTitle: toSave.content.trim().slice(0, 14) || '随笔便利贴',
+      snippet: toSave.content.trim().slice(0, 48) || undefined,
+    });
+    scheduleAutoSync();
+  };
+
+  const handleSavePlanWithMeta = async (plan: LovePlan) => {
+    const existing = await db.plans.get(plan.id);
+    const actor = getCurrentActor(settings);
+    const toSave: LovePlan = {
+      ...plan,
+      journalId: resolveJournalId(existing?.journalId ?? plan.journalId ?? activeJournal.id),
+      createdBy: existing?.createdBy ?? plan.createdBy ?? actor,
+      updatedBy: actor,
+      likes: existing?.likes ?? plan.likes,
+      comments: existing?.comments ?? plan.comments,
+      updatedAt: Date.now(),
+    };
+    await planRepo.save(toSave);
+    await activityRepo.record({
+      journalId: toSave.journalId,
+      actorUserId: actor.userId,
+      actorNickname: actor.nickname,
+      action: existing ? 'edit' : 'create',
+      targetType: 'plan',
+      targetId: toSave.id,
+      targetTitle: toSave.title || '恋爱计划',
+      snippet: toSave.description?.slice(0, 40) || undefined,
+    });
+    scheduleAutoSync();
+  };
+
+  const handleSaveLetterWithMeta = async (letter: LoveLetter) => {
+    const existing = await db.letters.get(letter.id);
+    const actor = getCurrentActor(settings);
+    const toSave: LoveLetter = {
+      ...letter,
+      journalId: resolveJournalId(existing?.journalId ?? letter.journalId ?? activeJournal.id),
+      createdBy: existing?.createdBy ?? letter.createdBy ?? actor,
+      updatedBy: actor,
+      likes: existing?.likes ?? letter.likes,
+      comments: existing?.comments ?? letter.comments,
+      updatedAt: Date.now(),
+    };
+    await letterRepo.save(toSave);
+    await activityRepo.record({
+      journalId: toSave.journalId,
+      actorUserId: actor.userId,
+      actorNickname: actor.nickname,
+      action: existing ? 'edit' : 'create',
+      targetType: 'letter',
+      targetId: toSave.id,
+      targetTitle: toSave.title || '一封时光信',
+    });
+    scheduleAutoSync();
+  };
+
+  const toggleLikeOnTarget = async (
+    targetType: ActivityTargetType,
+    targetId: string,
+  ) => {
+    const actor = getCurrentActor(settings);
+    const now = Date.now();
+    const updateLikes = (prev?: JournalEvent['likes']) => {
+      const list = prev ?? [];
+      const exists = list.some((l) => l.userId === actor.userId);
+      return {
+        added: !exists,
+        next: exists
+          ? list.filter((l) => l.userId !== actor.userId)
+          : [...list, { userId: actor.userId, nickname: actor.nickname, createdAt: now }],
+      };
+    };
+
+    if (targetType === 'event') {
+      const item = await db.events.get(targetId);
+      if (!item) return;
+      const { added, next } = updateLikes(item.likes);
+      await eventRepo.save({ ...item, likes: next, updatedAt: now });
+      if (added) {
+        await activityRepo.record({
+          journalId: item.journalId,
+          actorUserId: actor.userId,
+          actorNickname: actor.nickname,
+          action: 'like',
+          targetType: 'event',
+          targetId: item.id,
+          targetTitle: item.title,
+        });
+      }
+    } else if (targetType === 'note') {
+      const item = await db.notes.get(targetId);
+      if (!item) return;
+      const { added, next } = updateLikes(item.likes);
+      await noteRepo.save({ ...item, likes: next, updatedAt: now });
+      if (added) {
+        await activityRepo.record({
+          journalId: item.journalId,
+          actorUserId: actor.userId,
+          actorNickname: actor.nickname,
+          action: 'like',
+          targetType: 'note',
+          targetId: item.id,
+          targetTitle: item.content.trim().slice(0, 14) || '随笔便利贴',
+        });
+      }
+    } else if (targetType === 'plan') {
+      const item = await db.plans.get(targetId);
+      if (!item) return;
+      const { added, next } = updateLikes(item.likes);
+      await planRepo.save({ ...item, likes: next, updatedAt: now });
+      if (added) {
+        await activityRepo.record({
+          journalId: item.journalId,
+          actorUserId: actor.userId,
+          actorNickname: actor.nickname,
+          action: 'like',
+          targetType: 'plan',
+          targetId: item.id,
+          targetTitle: item.title,
+        });
+      }
+    } else if (targetType === 'letter') {
+      const item = await db.letters.get(targetId);
+      if (!item) return;
+      const { added, next } = updateLikes(item.likes);
+      await letterRepo.save({ ...item, likes: next, updatedAt: now });
+      if (added) {
+        await activityRepo.record({
+          journalId: item.journalId,
+          actorUserId: actor.userId,
+          actorNickname: actor.nickname,
+          action: 'like',
+          targetType: 'letter',
+          targetId: item.id,
+          targetTitle: item.title,
+        });
+      }
+    }
+    scheduleAutoSync();
+  };
+
+  const addCommentOnTarget = async (
+    targetType: ActivityTargetType,
+    targetId: string,
+    text: string,
+  ) => {
+    const clean = text.trim();
+    if (!clean) return;
+    const actor = getCurrentActor(settings);
+    const now = Date.now();
+    const comment = {
+      id: createId('cmt'),
+      userId: actor.userId,
+      nickname: actor.nickname,
+      text: clean,
+      createdAt: now,
+    };
+
+    if (targetType === 'event') {
+      const item = await db.events.get(targetId);
+      if (!item) return;
+      await eventRepo.save({
+        ...item,
+        comments: [...(item.comments ?? []), comment],
+        updatedAt: now,
+      });
+      await activityRepo.record({
+        journalId: item.journalId,
+        actorUserId: actor.userId,
+        actorNickname: actor.nickname,
+        action: 'comment',
+        targetType: 'event',
+        targetId: item.id,
+        targetTitle: item.title,
+        snippet: clean.slice(0, 60),
+      });
+    } else if (targetType === 'note') {
+      const item = await db.notes.get(targetId);
+      if (!item) return;
+      await noteRepo.save({
+        ...item,
+        comments: [...(item.comments ?? []), comment],
+        updatedAt: now,
+      });
+      await activityRepo.record({
+        journalId: item.journalId,
+        actorUserId: actor.userId,
+        actorNickname: actor.nickname,
+        action: 'comment',
+        targetType: 'note',
+        targetId: item.id,
+        targetTitle: item.content.trim().slice(0, 14) || '随笔便利贴',
+        snippet: clean.slice(0, 60),
+      });
+    } else if (targetType === 'plan') {
+      const item = await db.plans.get(targetId);
+      if (!item) return;
+      await planRepo.save({
+        ...item,
+        comments: [...(item.comments ?? []), comment],
+        updatedAt: now,
+      });
+      await activityRepo.record({
+        journalId: item.journalId,
+        actorUserId: actor.userId,
+        actorNickname: actor.nickname,
+        action: 'comment',
+        targetType: 'plan',
+        targetId: item.id,
+        targetTitle: item.title,
+        snippet: clean.slice(0, 60),
+      });
+    } else if (targetType === 'letter') {
+      const item = await db.letters.get(targetId);
+      if (!item) return;
+      await letterRepo.save({
+        ...item,
+        comments: [...(item.comments ?? []), comment],
+        updatedAt: now,
+      });
+      await activityRepo.record({
+        journalId: item.journalId,
+        actorUserId: actor.userId,
+        actorNickname: actor.nickname,
+        action: 'comment',
+        targetType: 'letter',
+        targetId: item.id,
+        targetTitle: item.title,
+        snippet: clean.slice(0, 60),
+      });
+    }
+    scheduleAutoSync();
+  };
+
+  const deleteCommentOnTarget = async (
+    targetType: ActivityTargetType,
+    targetId: string,
+    commentId: string,
+  ) => {
+    const now = Date.now();
+    if (targetType === 'event') {
+      const item = await db.events.get(targetId);
+      if (!item) return;
+      await eventRepo.save({
+        ...item,
+        comments: (item.comments ?? []).filter((c) => c.id !== commentId),
+        updatedAt: now,
+      });
+    } else if (targetType === 'note') {
+      const item = await db.notes.get(targetId);
+      if (!item) return;
+      await noteRepo.save({
+        ...item,
+        comments: (item.comments ?? []).filter((c) => c.id !== commentId),
+        updatedAt: now,
+      });
+    } else if (targetType === 'plan') {
+      const item = await db.plans.get(targetId);
+      if (!item) return;
+      await planRepo.save({
+        ...item,
+        comments: (item.comments ?? []).filter((c) => c.id !== commentId),
+        updatedAt: now,
+      });
+    } else if (targetType === 'letter') {
+      const item = await db.letters.get(targetId);
+      if (!item) return;
+      await letterRepo.save({
+        ...item,
+        comments: (item.comments ?? []).filter((c) => c.id !== commentId),
+        updatedAt: now,
+      });
+    }
+    scheduleAutoSync();
+  };
+
+  const resolveActivityItem = useCallback(
+    (targetType: ActivityTargetType, targetId: string) => {
+      const uid = currentActor.userId;
+      const item =
+        targetType === 'event'
+          ? allEvents.find((x) => x.id === targetId)
+          : targetType === 'note'
+            ? allNotes.find((x) => x.id === targetId)
+            : targetType === 'plan'
+              ? allPlans.find((x) => x.id === targetId)
+              : allLetters.find((x) => x.id === targetId);
+      if (!item) {
+        return { likedByMe: false, likeCount: 0, commentCount: 0, exists: false };
+      }
+      return {
+        likedByMe: (item.likes ?? []).some((l) => l.userId === uid),
+        likeCount: item.likes?.length ?? 0,
+        commentCount: item.comments?.length ?? 0,
+        exists: true,
+      };
+    },
+    [allEvents, allNotes, allPlans, allLetters, currentActor.userId],
+  );
+
+  const handleOpenActivityTarget = async (act: PartnerActivity) => {
+    await activityRepo.markRead(act.id);
+    if (act.targetType === 'event') {
+      if (allEvents.some((x) => x.id === act.targetId)) {
+        pushRoute({ kind: 'detail', eventId: act.targetId });
+      }
+    } else if (act.targetType === 'note') {
+      setFocusNoteId(act.targetId);
+      setRoute({ kind: 'tab', tab: 'events' });
+    } else if (act.targetType === 'plan') {
+      setFocusPlanId(act.targetId);
+      pushRoute({ kind: 'tab', tab: 'plans' });
+    } else if (act.targetType === 'letter') {
+      setFocusLetterId(act.targetId);
+      pushRoute({ kind: 'tab', tab: 'plans' });
+    }
   };
 
   const handleDeleteEvent = async (eventId: string) => {
@@ -385,11 +843,13 @@ export function App() {
         ) : route.kind === 'detail' && activeDetailEvent ? (
           <EventDetailPage
             event={activeDetailEvent}
+            currentUserId={currentActor.userId}
             onBack={popRoute}
             onEdit={(ev) => openEditEvent(ev)}
-            onUpdateEvent={async (updated) => {
-              await eventRepo.save(updated);
-            }}
+            onUpdateEvent={handleUpdateEventInline}
+            onToggleLike={(ev) => toggleLikeOnTarget('event', ev.id)}
+            onAddComment={(ev, text) => addCommentOnTarget('event', ev.id, text)}
+            onDeleteComment={(ev, cid) => deleteCommentOnTarget('event', ev.id, cid)}
             onDelete={handleDeleteEvent}
             onJumpToCalendar={(dateStr) => {
               setCalendarFocusDate(dateStr);
@@ -438,25 +898,40 @@ export function App() {
                   <EventsPage
                     events={activeEvents}
                     notes={activeNotes}
+                    activities={activeActivities}
+                    currentUserId={currentActor.userId}
                     settings={settings}
                     activeJournal={activeJournal}
                     journalEventCounts={journalEventCounts}
+                    focusNoteId={focusNoteId}
+                    onConsumeFocusNoteId={() => setFocusNoteId(null)}
+                    syncBusy={syncBusy}
+                    onSyncNow={() => void triggerCoupleSync()}
+                    resolveActivityItem={resolveActivityItem}
+                    onOpenActivityTarget={(act) => void handleOpenActivityTarget(act)}
+                    onToggleActivityLike={(act) =>
+                      toggleLikeOnTarget(act.targetType, act.targetId)
+                    }
+                    onQuickActivityComment={(act, text) =>
+                      addCommentOnTarget(act.targetType, act.targetId, text)
+                    }
+                    onMarkAllActivitiesRead={() => activityRepo.markAllRead()}
                     onBack={canGoBackOnTab ? popRoute : undefined}
                     onSelectEvent={(eventId) =>
                       pushRoute({ kind: 'detail', eventId })
                     }
                     onCreateEvent={() => openNewEventEditor()}
-                    onSaveNote={async (note) => {
-                      await noteRepo.save({
-                        ...note,
-                        journalId: resolveJournalId(
-                          note.journalId ?? activeJournal.id,
-                        ),
-                      });
-                    }}
+                    onSaveNote={handleSaveNoteWithMeta}
                     onDeleteNote={async (noteId) => {
                       await noteRepo.remove(noteId);
                     }}
+                    onToggleNoteLike={(note) => toggleLikeOnTarget('note', note.id)}
+                    onAddNoteComment={(note, text) =>
+                      addCommentOnTarget('note', note.id, text)
+                    }
+                    onDeleteNoteComment={(note, cid) =>
+                      deleteCommentOnTarget('note', note.id, cid)
+                    }
                     onOpenBannerManager={() => setBannerModalOpen(true)}
                     onSwitchJournal={handleSwitchJournal}
                     onSwitchToProfile={() => pushRoute({ kind: 'tab', tab: 'profile' })}
@@ -486,29 +961,25 @@ export function App() {
                     plans={activePlans}
                     letters={activeLetters}
                     activeJournalId={activeJournal.id}
+                    currentUserId={currentActor.userId}
                     language={settings.language}
                     focusPlanId={focusPlanId}
                     onConsumeFocusPlanId={() => setFocusPlanId(null)}
+                    focusLetterId={focusLetterId}
+                    onConsumeFocusLetterId={() => setFocusLetterId(null)}
                     onBack={canGoBackOnTab ? popRoute : undefined}
-                    onSavePlan={async (plan) => {
-                      await planRepo.save({
-                        ...plan,
-                        journalId: resolveJournalId(
-                          plan.journalId ?? activeJournal.id,
-                        ),
-                      });
-                    }}
+                    onSavePlan={handleSavePlanWithMeta}
                     onDeletePlan={async (planId) => {
                       await planRepo.remove(planId);
                     }}
-                    onSaveLetter={async (letter) => {
-                      await letterRepo.save({
-                        ...letter,
-                        journalId: resolveJournalId(
-                          letter.journalId ?? activeJournal.id,
-                        ),
-                      });
-                    }}
+                    onTogglePlanLike={(plan) => toggleLikeOnTarget('plan', plan.id)}
+                    onAddPlanComment={(plan, text) =>
+                      addCommentOnTarget('plan', plan.id, text)
+                    }
+                    onDeletePlanComment={(plan, cid) =>
+                      deleteCommentOnTarget('plan', plan.id, cid)
+                    }
+                    onSaveLetter={handleSaveLetterWithMeta}
                     onDeleteLetter={async (letterId) => {
                       await letterRepo.remove(letterId);
                     }}
