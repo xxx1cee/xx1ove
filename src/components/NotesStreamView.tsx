@@ -96,6 +96,7 @@ export function NotesStreamView({
   const [editUploading, setEditUploading] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [confirmRemoveEditPhoto, setConfirmRemoveEditPhoto] = useState(false);
+  const [confirmUnsavedEditNote, setConfirmUnsavedEditNote] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -181,6 +182,51 @@ export function NotesStreamView({
     setEditDateStr(timestampToDateStr(note.createdAt));
     setEditPhotoMediaId(note.photoMediaId);
     setConfirmRemoveEditPhoto(false);
+    setConfirmUnsavedEditNote(false);
+  };
+
+  const isEditNoteDirty = Boolean(
+    editingNote &&
+      (editContent.trim() !== editingNote.content.trim() ||
+        editMood !== (editingNote.mood ?? '🧋') ||
+        editPaperColor !== (editingNote.paperColor ?? 'butter') ||
+        editDateStr !== timestampToDateStr(editingNote.createdAt) ||
+        editPhotoMediaId !== editingNote.photoMediaId),
+  );
+
+  const requestCloseEditNote = () => {
+    if (isEditNoteDirty) {
+      setConfirmUnsavedEditNote(true);
+      return;
+    }
+    setEditingNote(null);
+  };
+
+  const saveEditNoteChanges = async () => {
+    if (!editingNote) return false;
+    const clean = editContent.trim();
+    if (!clean && !editPhotoMediaId) return false;
+    setEditSaving(true);
+    const oldPhotoId = editingNote.photoMediaId;
+    try {
+      await onSaveNote({
+        ...editingNote,
+        content: clean,
+        mood: editMood,
+        paperColor: editPaperColor,
+        photoMediaId: editPhotoMediaId,
+        createdAt: applyDateStrToTimestamp(editDateStr, editingNote.createdAt),
+        updatedAt: Date.now(),
+      });
+      if (oldPhotoId && oldPhotoId !== editPhotoMediaId) {
+        await cleanupOrphanMedia([oldPhotoId]);
+      }
+      setConfirmUnsavedEditNote(false);
+      setEditingNote(null);
+      return true;
+    } finally {
+      setEditSaving(false);
+    }
   };
 
   const handleUploadEditPhoto = async (file: File | undefined) => {
@@ -197,28 +243,7 @@ export function NotesStreamView({
 
   const handleSaveEditNote = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingNote) return;
-    const clean = editContent.trim();
-    if (!clean && !editPhotoMediaId) return;
-    setEditSaving(true);
-    const oldPhotoId = editingNote.photoMediaId;
-    try {
-      await onSaveNote({
-        ...editingNote,
-        content: clean,
-        mood: editMood,
-        paperColor: editPaperColor,
-        photoMediaId: editPhotoMediaId,
-        createdAt: applyDateStrToTimestamp(editDateStr, editingNote.createdAt),
-        updatedAt: Date.now(),
-      });
-      if (oldPhotoId && oldPhotoId !== editPhotoMediaId) {
-        await cleanupOrphanMedia([oldPhotoId]);
-      }
-      setEditingNote(null);
-    } finally {
-      setEditSaving(false);
-    }
+    await saveEditNoteChanges();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -592,7 +617,7 @@ export function NotesStreamView({
       {editingNote && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-[#33241B]/48 backdrop-blur-[2px] sm:items-center sm:p-4"
-          onClick={() => setEditingNote(null)}
+          onClick={requestCloseEditNote}
           role="dialog"
           aria-modal="true"
           aria-label="编辑随笔便利贴"
@@ -607,7 +632,7 @@ export function NotesStreamView({
               </h3>
               <button
                 type="button"
-                onClick={() => setEditingNote(null)}
+                onClick={requestCloseEditNote}
                 aria-label="关闭编辑"
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FAF1E4] text-[#4B362A]"
               >
@@ -754,7 +779,7 @@ export function NotesStreamView({
               <div className="flex gap-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={() => setEditingNote(null)}
+                  onClick={requestCloseEditNote}
                   className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2.5 text-[13px] font-extrabold text-[#6B5345]"
                 >
                   取消
@@ -768,6 +793,56 @@ export function NotesStreamView({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 编辑随笔未保存离开确认弹层 */}
+      {confirmUnsavedEditNote && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#33241B]/48 px-6 backdrop-blur-[2px]"
+          onClick={() => setConfirmUnsavedEditNote(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="编辑尚未保存"
+        >
+          <div
+            className="cookie-card animate-fade-up w-full max-w-[310px] rounded-[24px] p-5 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[15.5px] font-black text-[#4B362A]">
+              编辑内容尚未保存
+            </h3>
+            <p className="mt-1.5 text-[12.5px] font-medium text-[#7D6658]">
+              离开前要先保存这次修改吗？
+            </p>
+            <div className="mt-4 space-y-2">
+              <button
+                type="button"
+                disabled={editSaving || (!editContent.trim() && !editPhotoMediaId)}
+                onClick={() => void saveEditNoteChanges()}
+                className="cookie-btn-sm w-full rounded-full bg-[#FFA495] py-2.5 text-[13px] font-extrabold text-[#4B362A] disabled:opacity-55"
+              >
+                保存并返回
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmUnsavedEditNote(false);
+                  setEditingNote(null);
+                }}
+                className="cookie-btn-soft w-full rounded-full bg-[#FDECE8] py-2 text-[12.5px] font-extrabold text-[#B84A3E]"
+              >
+                不保存直接离开
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmUnsavedEditNote(false)}
+                className="w-full cursor-pointer py-1.5 text-[12px] font-bold text-[#8A7060] hover:text-[#4B362A]"
+              >
+                继续编辑
+              </button>
+            </div>
           </div>
         </div>
       )}

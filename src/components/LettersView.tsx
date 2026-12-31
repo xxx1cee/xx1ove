@@ -68,6 +68,7 @@ export function LettersView({
   const [envelopeColor, setEnvelopeColor] = useState<AnniversaryColorKey>('peach');
   const [sealIcon, setSealIcon] = useState('💌');
   const [saving, setSaving] = useState(false);
+  const [confirmUnsavedLetter, setConfirmUnsavedLetter] = useState(false);
 
   const isModalVisible = editorOpen || Boolean(editingLetter);
   const readingLetter = readingLetterId
@@ -89,6 +90,7 @@ export function LettersView({
   };
 
   const closeAllEditor = () => {
+    setConfirmUnsavedLetter(false);
     setEditingLetter(null);
     setTitle('');
     setToName('');
@@ -101,11 +103,29 @@ export function LettersView({
     onCloseEditor();
   };
 
-  const handleSaveForm = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const isLetterFormDirty = editingLetter
+    ? title.trim() !== editingLetter.title.trim() ||
+      toName.trim() !== (editingLetter.toName ?? '').trim() ||
+      fromName.trim() !== (editingLetter.fromName ?? '').trim() ||
+      content.trim() !== editingLetter.content.trim() ||
+      hasUnlockDate !== Boolean(editingLetter.unlockDate) ||
+      (hasUnlockDate && unlockDate !== (editingLetter.unlockDate || todayStr)) ||
+      envelopeColor !== (editingLetter.envelopeColor ?? 'peach') ||
+      sealIcon !== (editingLetter.sealIcon ?? '💌')
+    : Boolean(title.trim() || content.trim() || toName.trim() || fromName.trim());
+
+  const requestCloseLetterEditor = () => {
+    if (isLetterFormDirty) {
+      setConfirmUnsavedLetter(true);
+      return;
+    }
+    closeAllEditor();
+  };
+
+  const saveLetterForm = async (): Promise<boolean> => {
     const cleanTitle = title.trim();
     const cleanContent = content.trim();
-    if (!cleanTitle || !cleanContent) return;
+    if (!cleanTitle || !cleanContent) return false;
     setSaving(true);
     try {
       const now = Date.now();
@@ -137,9 +157,15 @@ export function LettersView({
           };
       await onSaveLetter(nextLetter);
       closeAllEditor();
+      return true;
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSaveForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveLetterForm();
   };
 
   const handleOpenEnvelope = async (letter: LoveLetter, forceUnlock = false) => {
@@ -459,7 +485,7 @@ export function LettersView({
       {isModalVisible && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-[#33241B]/45 backdrop-blur-[2px] sm:items-center sm:p-4"
-          onClick={closeAllEditor}
+          onClick={requestCloseLetterEditor}
           role="dialog"
           aria-modal="true"
           aria-label={editingLetter ? '编辑信件' : '写一封信'}
@@ -476,7 +502,7 @@ export function LettersView({
               </h2>
               <button
                 type="button"
-                onClick={closeAllEditor}
+                onClick={requestCloseLetterEditor}
                 aria-label="关闭"
                 className="cookie-btn-soft flex h-8 w-8 items-center justify-center rounded-full bg-[#FFF9EC] text-[#4B362A]"
               >
@@ -596,7 +622,7 @@ export function LettersView({
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={closeAllEditor}
+                  onClick={requestCloseLetterEditor}
                   className="cookie-btn-soft rounded-full bg-[#FFFDF9] px-4 py-2 text-[12.5px] font-extrabold text-[#6B5345]"
                 >
                   取消
@@ -611,6 +637,56 @@ export function LettersView({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 写信未保存关闭确认弹层 */}
+      {confirmUnsavedLetter && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#33241B]/48 px-6 backdrop-blur-[2px]"
+          onClick={() => setConfirmUnsavedLetter(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="编辑尚未保存"
+        >
+          <div
+            className="cookie-card animate-fade-up w-full max-w-[310px] rounded-[24px] p-5 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[15.5px] font-black text-[#4B362A]">
+              信件内容尚未保存
+            </h3>
+            <p className="mt-1.5 text-[12.5px] font-medium text-[#7D6658]">
+              离开前要先保存这封信吗？
+            </p>
+            <div className="mt-4 space-y-2">
+              <button
+                type="button"
+                disabled={saving || !title.trim() || !content.trim()}
+                onClick={async () => {
+                  const ok = await saveLetterForm();
+                  if (!ok) setConfirmUnsavedLetter(false);
+                }}
+                className="cookie-btn-sm w-full rounded-full bg-[#FFA495] py-2.5 text-[13px] font-extrabold text-[#4B362A] disabled:opacity-55"
+              >
+                保存并返回
+              </button>
+              <button
+                type="button"
+                onClick={closeAllEditor}
+                className="cookie-btn-soft w-full rounded-full bg-[#FDECE8] py-2 text-[12.5px] font-extrabold text-[#B84A3E]"
+              >
+                不保存直接离开
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmUnsavedLetter(false)}
+                className="w-full cursor-pointer py-1.5 text-[12px] font-bold text-[#8A7060] hover:text-[#4B362A]"
+              >
+                继续编辑
+              </button>
+            </div>
           </div>
         </div>
       )}

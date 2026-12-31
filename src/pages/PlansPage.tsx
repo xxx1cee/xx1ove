@@ -117,6 +117,7 @@ export function PlansPage({
   const [editPlanEndDate, setEditPlanEndDate] = useState(getTodayStr());
   const [editPlanLocation, setEditPlanLocation] = useState('');
   const [editPlanDesc, setEditPlanDesc] = useState('');
+  const [confirmUnsavedEditPlan, setConfirmUnsavedEditPlan] = useState(false);
 
   const planRefs = useRef<Record<string, HTMLElement | null>>({});
 
@@ -240,10 +241,27 @@ export function PlansPage({
     setEditPlanEndDate(plan.targetEndDate);
     setEditPlanLocation(plan.location ?? '');
     setEditPlanDesc(plan.description ?? '');
+    setConfirmUnsavedEditPlan(false);
   };
 
-  const handleSaveEditPlan = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const isEditPlanDirty = Boolean(
+    editingPlan &&
+      (editPlanTitle.trim() !== editingPlan.title.trim() ||
+        editPlanStartDate !== editingPlan.targetStartDate ||
+        editPlanEndDate !== editingPlan.targetEndDate ||
+        editPlanLocation.trim() !== (editingPlan.location ?? '').trim() ||
+        editPlanDesc.trim() !== (editingPlan.description ?? '').trim()),
+  );
+
+  const requestCloseEditPlan = () => {
+    if (isEditPlanDirty) {
+      setConfirmUnsavedEditPlan(true);
+      return;
+    }
+    setEditingPlan(null);
+  };
+
+  const saveEditPlanChanges = async () => {
     if (!editingPlan) return;
     const cleanTitle = editPlanTitle.trim();
     if (!cleanTitle) return;
@@ -260,7 +278,13 @@ export function PlansPage({
       description: editPlanDesc.trim() || undefined,
       updatedAt: Date.now(),
     });
+    setConfirmUnsavedEditPlan(false);
     setEditingPlan(null);
+  };
+
+  const handleSaveEditPlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveEditPlanChanges();
   };
 
   const removePlanItem = async (plan: LovePlan, itemId: string) => {
@@ -1038,7 +1062,7 @@ export function PlansPage({
       {editingPlan && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-[#33241B]/48 backdrop-blur-[2px] sm:items-center sm:p-4"
-          onClick={() => setEditingPlan(null)}
+          onClick={requestCloseEditPlan}
           role="dialog"
           aria-modal="true"
           aria-label="编辑计划信息"
@@ -1053,7 +1077,7 @@ export function PlansPage({
               </h3>
               <button
                 type="button"
-                onClick={() => setEditingPlan(null)}
+                onClick={requestCloseEditPlan}
                 aria-label="关闭编辑"
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FAF1E4] text-[#4B362A]"
               >
@@ -1130,7 +1154,7 @@ export function PlansPage({
               <div className="flex gap-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={() => setEditingPlan(null)}
+                  onClick={requestCloseEditPlan}
                   className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2.5 text-[13px] font-extrabold text-[#6B5345]"
                 >
                   取消
@@ -1144,6 +1168,56 @@ export function PlansPage({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 编辑计划未保存离开确认弹窗 */}
+      {confirmUnsavedEditPlan && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#33241B]/48 px-6 backdrop-blur-[2px]"
+          onClick={() => setConfirmUnsavedEditPlan(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="编辑尚未保存"
+        >
+          <div
+            className="cookie-card animate-fade-up w-full max-w-[310px] rounded-[24px] p-5 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[15.5px] font-black text-[#4B362A]">
+              编辑内容尚未保存
+            </h3>
+            <p className="mt-1.5 text-[12.5px] font-medium text-[#7D6658]">
+              离开前要先保存这次修改吗？
+            </p>
+            <div className="mt-4 space-y-2">
+              <button
+                type="button"
+                disabled={!editPlanTitle.trim()}
+                onClick={() => void saveEditPlanChanges()}
+                className="cookie-btn-sm w-full rounded-full bg-[#FFA495] py-2.5 text-[13px] font-extrabold text-[#4B362A] disabled:opacity-55"
+              >
+                保存并返回
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmUnsavedEditPlan(false);
+                  setEditingPlan(null);
+                }}
+                className="cookie-btn-soft w-full rounded-full bg-[#FDECE8] py-2 text-[12.5px] font-extrabold text-[#B84A3E]"
+              >
+                不保存直接离开
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmUnsavedEditPlan(false)}
+                className="w-full cursor-pointer py-1.5 text-[12px] font-bold text-[#8A7060] hover:text-[#4B362A]"
+              >
+                继续编辑
+              </button>
+            </div>
           </div>
         </div>
       )}

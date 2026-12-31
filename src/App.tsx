@@ -10,6 +10,7 @@ import { EventEditorPage } from './pages/EventEditorPage';
 import { EventsPage } from './pages/EventsPage';
 import { PlansPage } from './pages/PlansPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { SettingsPage } from './pages/SettingsPage';
 import {
   db,
   DEFAULT_JOURNAL_BOOK,
@@ -38,6 +39,7 @@ import { buildEventDraftFromPlan } from './utils/planToEvent';
 
 type OverlayRoute =
   | { kind: 'none' }
+  | { kind: 'settings' }
   | { kind: 'detail'; eventId: string; returnTab: ActiveTab }
   | {
       kind: 'editor';
@@ -57,6 +59,7 @@ export function App() {
 
   const navStateRef = useRef({ activeTab, overlay, bannerModalOpen });
   navStateRef.current = { activeTab, overlay, bannerModalOpen };
+  const editorBackHandlerRef = useRef<(() => void) | null>(null);
 
   // 安卓物理/侧滑返回键原生支持：优先收起弹窗、返回上一页、回到手账首页，最后再退出 App
   useEffect(() => {
@@ -68,6 +71,10 @@ export function App() {
         return;
       }
       if (curr.overlay.kind === 'editor') {
+        if (editorBackHandlerRef.current) {
+          editorBackHandlerRef.current();
+          return;
+        }
         if (curr.overlay.isEditing && curr.overlay.draft.id) {
           setOverlay({
             kind: 'detail',
@@ -77,6 +84,10 @@ export function App() {
         } else {
           setOverlay({ kind: 'none' });
         }
+        return;
+      }
+      if (curr.overlay.kind === 'settings') {
+        setOverlay({ kind: 'none' });
         return;
       }
       if (curr.overlay.kind === 'detail') {
@@ -335,11 +346,20 @@ export function App() {
               setOverlay({ kind: 'none' });
             }}
           />
+        ) : overlay.kind === 'settings' ? (
+          <SettingsPage
+            settings={settings}
+            onBack={() => setOverlay({ kind: 'none' })}
+            onOpenBannerManager={() => setBannerModalOpen(true)}
+          />
         ) : overlay.kind === 'editor' ? (
           <EventEditorPage
             initialDraft={overlay.draft}
             isEditing={overlay.isEditing}
             fromPlanTitle={overlay.fromPlanTitle}
+            registerBackHandler={(fn) => {
+              editorBackHandlerRef.current = fn;
+            }}
             onCancel={() => {
               if (overlay.isEditing && overlay.draft.id) {
                 setOverlay({
@@ -441,7 +461,7 @@ export function App() {
                 onSwitchJournal={handleSwitchJournal}
                 onSaveJournalBook={handleSaveJournalBook}
                 onDeleteJournalBook={handleDeleteJournalBook}
-                onOpenBannerManager={() => setBannerModalOpen(true)}
+                onOpenSettings={() => setOverlay({ kind: 'settings' })}
               />
             )}
 

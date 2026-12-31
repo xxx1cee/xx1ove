@@ -1,24 +1,21 @@
 import {
   Check,
   ChevronRight,
+  Cloud,
   Download,
   Edit3,
-  Image as ImageIcon,
   Layers,
-  Lock,
-  Palette,
   Plus,
   RefreshCw,
+  Settings,
   ShieldCheck,
   Trash2,
-  Type,
   Upload,
   X,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import {
   AnniversaryBadgeIcon,
-  CuteMiniHeart,
   CuteWaveUnderline,
   ScrapbookCard,
   WavyRule,
@@ -32,10 +29,10 @@ import {
   type BackupImportMode,
   type BackupInspection,
 } from '../storage/backupService';
-import { clearDemoData, getJournalCoverPreset, settingsRepo } from '../storage/db';
-import { PHOTO_QUALITY_OPTIONS } from '../storage/mediaService';
-import type { AppSettings, JournalBook, PhotoQualityMode } from '../types/models';
+import { clearDemoData, getJournalCoverPreset } from '../storage/db';
+import type { AppSettings, JournalBook } from '../types/models';
 import { getAnniversaryBannerDisplay } from '../utils/dateUtils';
+import { APP_VERSION } from './SettingsPage';
 
 function formatByteSize(bytes: number): string {
   if (bytes >= 1024 * 1024) {
@@ -54,7 +51,7 @@ interface ProfilePageProps {
   onSwitchJournal: (journalId: string) => Promise<void>;
   onSaveJournalBook: (book: JournalBook, isNew: boolean) => Promise<void>;
   onDeleteJournalBook: (journalId: string) => Promise<void>;
-  onOpenBannerManager: () => void;
+  onOpenSettings: () => void;
 }
 
 export function ProfilePage({
@@ -67,7 +64,7 @@ export function ProfilePage({
   onSwitchJournal,
   onSaveJournalBook,
   onDeleteJournalBook,
-  onOpenBannerManager,
+  onOpenSettings,
 }: ProfilePageProps) {
   const [statusToast, setStatusToast] = useState('');
   const [busy, setBusy] = useState(false);
@@ -84,7 +81,6 @@ export function ProfilePage({
   >(null);
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
-  const currentQuality: PhotoQualityMode = settings.photoQuality ?? 'balanced';
 
   const featuredItem =
     settings.anniversaries.find((a) => a.id === settings.featuredBannerId) ??
@@ -167,13 +163,6 @@ export function ProfilePage({
     }
   };
 
-  const handleChangePhotoQuality = async (mode: PhotoQualityMode) => {
-    if (mode === currentQuality) return;
-    await settingsRepo.save({ photoQuality: mode });
-    const picked = PHOTO_QUALITY_OPTIONS.find((o) => o.mode === mode);
-    showToast(`照片清晰度已切换为「${picked?.label ?? mode}」`);
-  };
-
   const handleClearDemo = async () => {
     setBusy(true);
     try {
@@ -193,14 +182,14 @@ export function ProfilePage({
         <CuteWaveUnderline color="#FF9A8B" className="mt-0.5 h-[6px] w-10" />
       </header>
 
-      <div className="space-y-5 px-4 pt-1">
+      <div className="space-y-4 px-4 pt-1">
         {statusToast && (
           <div className="animate-fade-up rounded-2xl border-[1.7px] border-[#DFBE68] bg-[#FFF4C9] px-4 py-2.5 text-[12.5px] font-extrabold text-[#5D431E] shadow-[0_3px_0_#E6CE82]">
             {statusToast}
           </div>
         )}
 
-        {/* 1. 我的手账本：当前本子概览 + 多手账本切换、编辑名称/图标与新建 */}
+        {/* 1. 我的手账本：当前本子概览 + 多手账本切换与新建 */}
         <ScrapbookCard
           variant="stitch"
           tape="peach"
@@ -208,7 +197,6 @@ export function ProfilePage({
           tapePosition="top-right"
           innerClassName="p-4"
         >
-          {/* 当前正在使用的手账本 */}
           <div className="flex items-center gap-3">
             <JournalBookCoverThumb
               book={activeJournal}
@@ -239,7 +227,7 @@ export function ProfilePage({
                     <span className="truncate">{featuredInfo.fullText}</span>
                   </>
                 ) : (
-                  '点击下方设置纪念日'
+                  '在设置里添加纪念日'
                 )}
               </p>
             </div>
@@ -266,7 +254,6 @@ export function ProfilePage({
             </div>
           </div>
 
-          {/* 书架分隔线 + 多手账本切换与新建 */}
           <div className="mb-2.5 mt-4 flex items-center gap-2">
             <span className="text-[12px] font-extrabold text-[#6B5345]">
               切换手账本 · {settings.journals.length}
@@ -321,7 +308,6 @@ export function ProfilePage({
                     </div>
                   </div>
 
-                  {/* 单本手账编辑按钮（改名、换图标、改配色、删除） */}
                   <button
                     type="button"
                     onClick={(e) => {
@@ -337,7 +323,6 @@ export function ProfilePage({
               );
             })}
 
-            {/* 添加新手账本按钮 */}
             <button
               type="button"
               onClick={() => setEditingModal({ mode: 'create' })}
@@ -349,176 +334,13 @@ export function ProfilePage({
           </div>
         </ScrapbookCard>
 
-        {/* 2. 个性与外观设置 */}
-        <section className="cookie-card-warm overflow-hidden rounded-[22px]">
-          <div className="border-b-[1.5px] border-dashed border-[#E6D6C2] bg-[#FFF9EC] px-4 py-2.5">
-            <h2 className="text-[13.5px] font-extrabold text-[#4B362A]">
-              个性与外观设置
-            </h2>
-          </div>
-
-          <div className="divide-y-[1.5px] divide-dashed divide-[#EFE5D7]">
-            <button
-              type="button"
-              onClick={onOpenBannerManager}
-              className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[#FFF9EC]"
-            >
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-[12px] border-[1.6px] border-[#DFBE68] bg-[#FFE89E]">
-                  <CuteMiniHeart className="h-4.5 w-4.5" />
-                </span>
-                <div>
-                  <div className="text-[13.5px] font-extrabold text-[#4B362A]">
-                    顶部纪念日与倒数日
-                  </div>
-                  <div className="text-[11.5px] font-medium text-[#8A7060]">
-                    自定义日历底色与顶部展示
-                  </div>
-                </div>
-              </div>
-              <ChevronRight className="h-4.5 w-4.5 text-[#8A7060]" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => showToast('主题配色扩展入口已预留，后续一起添加更多配色')}
-              className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[#FFF9EC]"
-            >
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-[12px] border-[1.6px] border-[#EB9789] bg-[#FFB3A6]">
-                  <Palette className="h-4 w-4 text-[#4B362A]" />
-                </span>
-                <div>
-                  <div className="text-[13.5px] font-extrabold text-[#4B362A]">
-                    主题配色与手账风格
-                  </div>
-                  <div className="text-[11.5px] font-medium text-[#8A7060]">
-                    奶油手账风
-                  </div>
-                </div>
-              </div>
-              <span className="rounded-full border border-[#DFCAB4] bg-[#FFF7D6] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#6B5345]">
-                待扩展
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => showToast('字体与贴纸自定义入口已预留')}
-              className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[#FFF9EC]"
-            >
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-[12px] border-[1.6px] border-[#E4BC7A] bg-[#FFECC7]">
-                  <Type className="h-4 w-4 text-[#4B362A]" />
-                </span>
-                <div>
-                  <div className="text-[13.5px] font-extrabold text-[#4B362A]">
-                    字体与贴纸风格
-                  </div>
-                  <div className="text-[11.5px] font-medium text-[#8A7060]">
-                    手写圆体 / 贴纸花色
-                  </div>
-                </div>
-              </div>
-              <span className="rounded-full border border-[#DFCAB4] bg-[#FFF7D6] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#6B5345]">
-                待扩展
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => showToast('隐私密码锁入口已预留，打包 APK 前一起完善')}
-              className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[#FFF9EC]"
-            >
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-[12px] border-[1.6px] border-[#8CBEE4] bg-[#C6E2F6]">
-                  <Lock className="h-4 w-4 text-[#4B362A]" />
-                </span>
-                <div>
-                  <div className="text-[13.5px] font-extrabold text-[#4B362A]">
-                    隐私密码锁
-                  </div>
-                  <div className="text-[11.5px] font-medium text-[#8A7060]">
-                    保护私密手账内容
-                  </div>
-                </div>
-              </div>
-              <span className="rounded-full border border-[#DFCAB4] bg-[#FFF7D6] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#6B5345]">
-                待扩展
-              </span>
-            </button>
-          </div>
-        </section>
-
-        {/* 3. 照片保存画质设置 */}
-        <section className="cookie-card-warm space-y-2.5 rounded-[22px] p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <ImageIcon className="h-4.5 w-4.5 text-[#5A4032]" />
-              <h2 className="text-[13.5px] font-extrabold text-[#4B362A]">
-                照片保存清晰度
-              </h2>
-            </div>
-            <span className="rounded-full border border-[#DFCAB4] bg-[#FFF9EC] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#7D6658]">
-              导入导出 0 二次压缩
-            </span>
-          </div>
-
-          <div className="space-y-2">
-            {PHOTO_QUALITY_OPTIONS.map((opt) => {
-              const active = currentQuality === opt.mode;
-              return (
-                <button
-                  key={opt.mode}
-                  type="button"
-                  onClick={() => handleChangePhotoQuality(opt.mode)}
-                  className={`flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-[15px] border-[1.6px] px-3 py-2.5 text-left transition ${
-                    active
-                      ? 'border-[#5A4032] bg-[#FFF4CC] shadow-[0_2.5px_0_#5A4032]'
-                      : 'border-[#E5D3BE] bg-[#FFFDF9] hover:bg-[#FFF9EC]'
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[13px] font-extrabold text-[#4B362A]">
-                        {opt.label}
-                      </span>
-                      <span
-                        className={`rounded-full px-2 py-0.2 text-[10px] font-extrabold ${
-                          active
-                            ? 'bg-[#FFA495] text-[#4B362A]'
-                            : 'bg-[#FAF1E4] text-[#8A7060]'
-                        }`}
-                      >
-                        {opt.badge}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] font-medium text-[#7D6658]">
-                      {opt.desc}
-                    </p>
-                  </div>
-                  <span
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.6px] ${
-                      active
-                        ? 'border-[#5A4032] bg-[#5A4032] text-[#FFFDF9]'
-                        : 'border-[#CDB7A0] bg-[#FFFDF9]'
-                    }`}
-                  >
-                    {active && <Check className="h-3 w-3" strokeWidth={3} />}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 4. 纯本地存储与 ZIP 整包备份 */}
+        {/* 2. 本地数据与 ZIP 导出恢复 */}
         <section className="cookie-card-warm space-y-3 rounded-[22px] p-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-4.5 w-4.5 text-[#5A4032]" />
               <h2 className="text-[13.5px] font-extrabold text-[#4B362A]">
-                本地数据与 ZIP 备份
+                本地导出与备份
               </h2>
             </div>
             {busyText && (
@@ -568,6 +390,54 @@ export function ProfilePage({
               <span>清空内置示例数据</span>
             </button>
           )}
+        </section>
+
+        {/* 3. 账号与双人同步板块 */}
+        <section className="cookie-card-warm overflow-hidden rounded-[22px]">
+          <button
+            type="button"
+            onClick={() => showToast('下一步将在这里接入双人中转同步与情侣空间绑定')}
+            className="flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition hover:bg-[#FFF9EC]"
+          >
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-[14px] border-[1.6px] border-[#89BEE6] bg-[#DCF0FD]">
+                <Cloud className="h-4.5 w-4.5 text-[#2B5B80]" />
+              </span>
+              <div>
+                <div className="text-[14px] font-black text-[#4B362A]">
+                  账号与双人同步
+                </div>
+                <div className="mt-0.5 text-[11.5px] font-medium text-[#8A7060]">
+                  未绑定情侣空间 · 数据仅存本机
+                </div>
+              </div>
+            </div>
+            <ChevronRight className="h-4.5 w-4.5 text-[#8A7060]" />
+          </button>
+        </section>
+
+        {/* 4. 最底部：设置二级页入口 */}
+        <section className="cookie-card-warm overflow-hidden rounded-[22px]">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition hover:bg-[#FFF9EC]"
+          >
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-[14px] border-[1.6px] border-[#DFCAB4] bg-[#FFF4D6]">
+                <Settings className="h-4.5 w-4.5 text-[#5A4032]" />
+              </span>
+              <div>
+                <div className="text-[14px] font-black text-[#4B362A]">
+                  设置
+                </div>
+                <div className="mt-0.5 text-[11.5px] font-medium text-[#8A7060]">
+                  外观、清晰度、语言与关于 · {APP_VERSION}
+                </div>
+              </div>
+            </div>
+            <ChevronRight className="h-4.5 w-4.5 text-[#8A7060]" />
+          </button>
         </section>
       </div>
 
@@ -654,7 +524,7 @@ export function ProfilePage({
                     </span>
                   </div>
                   <p className="mt-0.5 text-[11.5px] leading-relaxed text-[#70584A]">
-                    用这份 ZIP 完整替换本机现有手账与照片，最适合换机或整机还原，不带回已删旧记录。
+                    用这份 ZIP 完整替换本机现有手账与照片，适合换机或整机还原。
                   </p>
                 </div>
               </button>

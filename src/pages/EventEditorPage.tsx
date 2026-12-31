@@ -8,7 +8,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CookieColorPicker } from '../components/CookieColorPicker';
 import { CookieDatePicker } from '../components/CookieDatePicker';
 import { CuteMiniHeart, ScrapbookCard, WavyRule } from '../components/CuteIcons';
@@ -22,6 +22,7 @@ interface EventEditorPageProps {
   initialDraft: EventDraft;
   isEditing: boolean;
   fromPlanTitle?: string;
+  registerBackHandler?: (handler: (() => void) | null) => void;
   onCancel: () => void;
   onSave: (event: JournalEvent) => Promise<void>;
 }
@@ -30,6 +31,7 @@ export function EventEditorPage({
   initialDraft,
   isEditing,
   fromPlanTitle,
+  registerBackHandler,
   onCancel,
   onSave,
 }: EventEditorPageProps) {
@@ -63,8 +65,65 @@ export function EventEditorPage({
   } | null>(null);
   const [alsoDeletePhotoNote, setAlsoDeletePhotoNote] = useState(true);
   const [pendingDeleteNoteMediaId, setPendingDeleteNoteMediaId] = useState<string | null>(null);
+  const [unsavedConfirmOpen, setUnsavedConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const initialIsMultiDay = Boolean(
+    initialDraft.endDate && initialDraft.endDate > initialDraft.startDate,
+  );
+  const initialCoverId = initialDraft.coverMediaId ?? initialDraft.mediaIds[0];
+  const initialAccent = initialDraft.accentColor ?? MORANDI_ACCENTS[0];
+  const initialNotesSnapshot = useMemo(() => {
+    const clean: Record<string, string> = {};
+    for (const id of initialDraft.mediaIds) {
+      const n = (initialDraft.photoNotes?.[id] ?? '').trim();
+      if (n) clean[id] = n;
+    }
+    return JSON.stringify(clean);
+  }, [initialDraft]);
+
+  const isDirty = useMemo(() => {
+    if (title.trim() !== initialDraft.title.trim()) return true;
+    if (calendarLabel.trim() !== initialDraft.calendarLabel.trim()) return true;
+    if (startDate !== initialDraft.startDate) return true;
+    if (isMultiDay !== initialIsMultiDay) return true;
+    if (isMultiDay && endDate !== initialDraft.endDate) return true;
+    if (summary.trim() !== initialDraft.summary.trim()) return true;
+    if (content.trim() !== initialDraft.content.trim()) return true;
+    if (location.trim() !== initialDraft.location.trim()) return true;
+    if ((coverMediaId ?? mediaIds[0]) !== initialCoverId) return true;
+    if (accentColor !== initialAccent) return true;
+    if (mediaIds.length !== initialDraft.mediaIds.length) return true;
+    for (let i = 0; i < mediaIds.length; i++) {
+      if (mediaIds[i] !== initialDraft.mediaIds[i]) return true;
+    }
+    const currNotes: Record<string, string> = {};
+    for (const id of mediaIds) {
+      const n = (photoNotes[id] ?? '').trim();
+      if (n) currNotes[id] = n;
+    }
+    if (JSON.stringify(currNotes) !== initialNotesSnapshot) return true;
+    return false;
+  }, [
+    title,
+    calendarLabel,
+    startDate,
+    endDate,
+    isMultiDay,
+    summary,
+    content,
+    location,
+    coverMediaId,
+    accentColor,
+    mediaIds,
+    photoNotes,
+    initialDraft,
+    initialIsMultiDay,
+    initialCoverId,
+    initialAccent,
+    initialNotesSnapshot,
+  ]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
@@ -185,12 +244,11 @@ export function EventEditorPage({
     });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const performSave = async (): Promise<boolean> => {
     const cleanTitle = title.trim();
     if (!cleanTitle) {
       setErrorMsg('给这次回忆起个标题吧～');
-      return;
+      return false;
     }
 
     const normalized = normalizeDateRange(
@@ -230,17 +288,42 @@ export function EventEditorPage({
       if (discardedMediaIdsRef.current.size > 0) {
         await cleanupOrphanMedia(discardedMediaIdsRef.current);
       }
+      return true;
     } finally {
       setSaving(false);
     }
   };
 
-  const handleCancelClick = () => {
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await performSave();
+  };
+
+  const discardAndExit = () => {
+    setUnsavedConfirmOpen(false);
     if (sessionAddedMediaIdsRef.current.size > 0) {
       void cleanupOrphanMedia(sessionAddedMediaIdsRef.current);
     }
     onCancel();
   };
+
+  const handleCancelClick = () => {
+    if (saving || uploading) return;
+    if (isDirty) {
+      setUnsavedConfirmOpen(true);
+      return;
+    }
+    discardAndExit();
+  };
+
+  const backHandlerRef = useRef(handleCancelClick);
+  backHandlerRef.current = handleCancelClick;
+
+  useEffect(() => {
+    if (!registerBackHandler) return;
+    registerBackHandler(() => backHandlerRef.current());
+    return () => registerBackHandler(null);
+  }, [registerBackHandler]);
 
   return (
     <form onSubmit={handleSubmit} className="min-h-dvh pb-14">
@@ -578,6 +661,58 @@ export function EventEditorPage({
           )}
         </section>
       </div>
+
+      {/* 未保存直接返回确认弹层 */}
+      {unsavedConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#33241B]/48 px-6 backdrop-blur-[2px]"
+          onClick={() => setUnsavedConfirmOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="编辑尚未保存"
+        >
+          <div
+            className="cookie-card animate-fade-up w-full max-w-[320px] rounded-[24px] p-5 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[16px] font-black text-[#4B362A]">
+              编辑内容尚未保存
+            </h3>
+            <p className="mt-1.5 text-[12.5px] font-medium text-[#7D6658]">
+              离开前要先保存这次修改吗？
+            </p>
+            <div className="mt-4 space-y-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={async () => {
+                  const ok = await performSave();
+                  if (!ok) setUnsavedConfirmOpen(false);
+                }}
+                className="cookie-btn-sm w-full rounded-full bg-[#FFA495] py-2.5 text-[13px] font-extrabold text-[#4B362A] disabled:opacity-60"
+              >
+                {saving ? '正在保存...' : '保存并返回'}
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={discardAndExit}
+                className="cookie-btn-soft w-full rounded-full bg-[#FDECE8] py-2 text-[12.5px] font-extrabold text-[#B84A3E]"
+              >
+                不保存直接离开
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setUnsavedConfirmOpen(false)}
+                className="w-full cursor-pointer py-1.5 text-[12px] font-bold text-[#8A7060] hover:text-[#4B362A]"
+              >
+                继续编辑
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 删除照片确认弹层（支持勾选是否同时删除下方备注） */}
       {pendingDeletePhoto && (
