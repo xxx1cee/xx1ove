@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.xx1ove.xiaoxiaoshouzhang',
+  appId: 'com.xxlove.xxlove',
   appName: '小小手账',
   webDir: 'dist',
   android: {

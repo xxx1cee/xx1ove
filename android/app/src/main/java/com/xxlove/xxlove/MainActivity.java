@@ -1,4 +1,4 @@
-package com.xx1ove.xiaoxiaoshouzhang;
+package com.xxlove.xxlove;
 
 import com.getcapacitor.BridgeActivity;
 
