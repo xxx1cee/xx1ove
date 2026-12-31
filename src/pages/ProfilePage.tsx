@@ -33,6 +33,9 @@ interface ProfilePageProps {
   onSwitchJournal: (journalId: string) => Promise<void>;
   onSaveJournalBook: (book: JournalBook, isNew: boolean) => Promise<void>;
   onDeleteJournalBook: (journalId: string) => Promise<void>;
+  onJumpToEvents: () => void;
+  onJumpToPlans: () => void;
+  onJumpToAnniversaries: () => void;
   onOpenAccountSpace: () => void;
   onOpenSettings: () => void;
 }
@@ -48,6 +51,9 @@ export function ProfilePage({
   onSwitchJournal,
   onSaveJournalBook,
   onDeleteJournalBook,
+  onJumpToEvents,
+  onJumpToPlans,
+  onJumpToAnniversaries,
   onOpenAccountSpace,
   onOpenSettings,
 }: ProfilePageProps) {
@@ -147,24 +153,36 @@ export function ProfilePage({
           </div>
 
           <div className="mt-3.5 grid grid-cols-3 gap-2">
-            <div className="rounded-[15px] border-[1.5px] border-[#DFCAB4] bg-[#FFF9EC] py-2.5 text-center shadow-[0_2px_0_#EDE0D0]">
+            <button
+              type="button"
+              onClick={onJumpToEvents}
+              className="cursor-pointer rounded-[15px] border-[1.5px] border-[#DFCAB4] bg-[#FFF9EC] py-2.5 text-center shadow-[0_2px_0_#EDE0D0] transition hover:-translate-y-0.5 active:translate-y-0.5"
+            >
               <div className="font-journal-num text-[18px] font-black text-[#4B362A]">
                 {eventsCount}
               </div>
               <div className="mt-0.5 text-[11px] font-bold text-[#8A7060]">{t('statEvents')}</div>
-            </div>
-            <div className="rounded-[15px] border-[1.5px] border-[#E8CE96] bg-[#FFF4D6] py-2.5 text-center shadow-[0_2px_0_#EFE0B8]">
+            </button>
+            <button
+              type="button"
+              onClick={onJumpToPlans}
+              className="cursor-pointer rounded-[15px] border-[1.5px] border-[#E8CE96] bg-[#FFF4D6] py-2.5 text-center shadow-[0_2px_0_#EFE0B8] transition hover:-translate-y-0.5 active:translate-y-0.5"
+            >
               <div className="font-journal-num text-[18px] font-black text-[#4B362A]">
                 {plansCount}
               </div>
               <div className="mt-0.5 text-[11px] font-bold text-[#8A6142]">{t('statPlans')}</div>
-            </div>
-            <div className="rounded-[15px] border-[1.5px] border-[#F0C1B8] bg-[#FDECE8] py-2.5 text-center shadow-[0_2px_0_#F5D5CE]">
+            </button>
+            <button
+              type="button"
+              onClick={onJumpToAnniversaries}
+              className="cursor-pointer rounded-[15px] border-[1.5px] border-[#F0C1B8] bg-[#FDECE8] py-2.5 text-center shadow-[0_2px_0_#F5D5CE] transition hover:-translate-y-0.5 active:translate-y-0.5"
+            >
               <div className="font-journal-num text-[18px] font-black text-[#E26255]">
                 {settings.anniversaries.length}
               </div>
               <div className="mt-0.5 text-[11px] font-bold text-[#A5584E]">{t('statAnniversaries')}</div>
-            </div>
+            </button>
           </div>
 
           <div className="mb-2.5 mt-4 flex items-center gap-2">

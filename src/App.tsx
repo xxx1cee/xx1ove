@@ -1242,6 +1242,11 @@ export function App() {
                     onSwitchJournal={handleSwitchJournal}
                     onSaveJournalBook={handleSaveJournalBook}
                     onDeleteJournalBook={handleDeleteJournalBook}
+                    onJumpToEvents={() => pushRoute({ kind: 'tab', tab: 'events' })}
+                    onJumpToPlans={() => pushRoute({ kind: 'tab', tab: 'plans' })}
+                    onJumpToAnniversaries={() =>
+                      pushRoute({ kind: 'settings', subPage: 'anniversaries' })
+                    }
                     onOpenAccountSpace={() => pushRoute({ kind: 'account' })}
                     onOpenSettings={() =>
                       pushRoute({ kind: 'settings', subPage: 'root' })

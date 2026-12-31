@@ -6,7 +6,6 @@ import {
   PenLine,
   RefreshCw,
   Send,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -151,12 +150,14 @@ export function InteractionPanel({
   compact?: boolean;
   defaultCommentsOpen?: boolean;
 }) {
-  const [commentsOpen, setCommentsOpen] = useState(
-    defaultCommentsOpen || !compact,
+  const [manualOpen, setManualOpen] = useState<boolean | null>(
+    defaultCommentsOpen ? true : null,
   );
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const commentsOpen =
+    manualOpen !== null ? manualOpen : !compact || comments.length > 0;
   const likedByMe = likes.some((l) => l.userId === currentUserId);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -167,7 +168,7 @@ export function InteractionPanel({
     try {
       await onAddComment(clean);
       setDraft('');
-      setCommentsOpen(true);
+      setManualOpen(true);
     } finally {
       setBusy(false);
     }
@@ -206,7 +207,7 @@ export function InteractionPanel({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            setCommentsOpen((v) => !v);
+            setManualOpen(!commentsOpen);
           }}
           className={`inline-flex cursor-pointer items-center gap-1 rounded-full border-[1.4px] transition ${
             compact ? 'px-2.5 py-0.5 text-[11px]' : 'px-3 py-1 text-[12px]'
@@ -223,6 +224,13 @@ export function InteractionPanel({
           <span className="font-journal-num">
             {comments.length > 0 ? comments.length : '评论'}
           </span>
+          {comments.length > 0 && (
+            <ChevronDown
+              className={`h-3 w-3 transition-transform duration-150 ${
+                commentsOpen ? 'rotate-180' : ''
+              }`}
+            />
+          )}
         </button>
 
         {likes.length > 0 && (
@@ -386,15 +394,28 @@ export function PartnerUpdatesCard({
   const [replyDraft, setReplyDraft] = useState('');
   const [replyBusy, setReplyBusy] = useState(false);
 
-  // 优先展示伴侣的新动态；若尚未有伴侣动态，也展示最近的协作记录便于查看与回访
-  const partnerActs = activities.filter((a) => a.actorUserId !== currentUserId);
+  // 仅保留近 3 天内的动态，超过 3 天自动隐藏；同一人对同一条内容的重复点赞只留最新一条
+  const threeDaysAgo = Date.now() - 3 * 24 * 3600_000;
+  const seenLikes = new Set<string>();
+  const recentActivities = activities.filter((act) => {
+    if (act.createdAt < threeDaysAgo) return false;
+    if (act.action === 'like') {
+      const likeKey = `${act.actorUserId}:${act.targetType}:${act.targetId}`;
+      if (seenLikes.has(likeKey)) return false;
+      seenLikes.add(likeKey);
+    }
+    return true;
+  });
+
+  // 优先展示伴侣的新动态；若尚未有伴侣动态，也展示近 3 天内的记录便于查看与回访
+  const partnerActs = recentActivities.filter((a) => a.actorUserId !== currentUserId);
   const ordered =
     partnerActs.length > 0
       ? [
           ...partnerActs,
-          ...activities.filter((a) => a.actorUserId === currentUserId),
+          ...recentActivities.filter((a) => a.actorUserId === currentUserId),
         ]
-      : activities;
+      : recentActivities;
 
   if (!isSyncedPartner && ordered.length === 0) {
     return null;
@@ -424,10 +445,7 @@ export function PartnerUpdatesCard({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#E9B5AC] bg-[#FDECE8] text-[#D9594C]">
-            <Sparkles className="h-3.5 w-3.5" strokeWidth={2.4} />
-          </span>
-          <span className="truncate text-[13px] font-black text-[#4B362A]">
+          <span className="truncate text-[13.5px] font-black text-[#4B362A]">
             {partnerNickname ? `${partnerNickname}与我的动态` : '最近更新动态'}
           </span>
           {unreadCount > 0 && (
