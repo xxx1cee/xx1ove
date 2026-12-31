@@ -8,10 +8,14 @@ import type {
 import { db } from './db';
 import { saveRestoredMediaBlob } from './mediaService';
 
+export const PRODUCTION_CLOUD_SYNC_URL =
+  'https://xx1ove-cloud-sync.xx1ove-cloud-sync.workers.dev';
+export const LOCAL_CLOUD_SYNC_URL = 'http://127.0.0.1:8787';
+
 const viteEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
 export const DEFAULT_CLOUD_SYNC_URL =
   viteEnv?.VITE_SYNC_SERVER_URL?.trim() ||
-  'http://127.0.0.1:8787';
+  PRODUCTION_CLOUD_SYNC_URL;
 
 const CHUNK_BYTE_SIZE = 480 * 1024; // 480 KB/片，base64 后约 640 KB，远低于 D1 单行 2 MB 限制
 

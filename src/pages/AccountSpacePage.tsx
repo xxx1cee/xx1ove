@@ -21,7 +21,9 @@ import {
   DEFAULT_CLOUD_SYNC_URL,
   fetchCloudOverview,
   invitePartnerCloud,
+  LOCAL_CLOUD_SYNC_URL,
   loginWithEmail,
+  PRODUCTION_CLOUD_SYNC_URL,
   registerWithEmail,
   respondPartnerInviteCloud,
   runCoupleRelaySync,
@@ -714,26 +716,58 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
 
           {serverExpanded && (
             <div className="animate-fade-up space-y-2.5 border-t border-dashed border-[#EFE5D7] bg-[#FAF4E8]/70 px-4 py-3">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setServerUrl(PRODUCTION_CLOUD_SYNC_URL)}
+                  className={`flex-1 cursor-pointer rounded-full border-[1.4px] py-1 text-[11px] font-extrabold transition ${
+                    serverUrl.trim() === PRODUCTION_CLOUD_SYNC_URL
+                      ? 'border-[#5A4032] bg-[#FFE38D] text-[#4B362A]'
+                      : 'border-[#DEC9B3] bg-[#FFFDF9] text-[#7A6152]'
+                  }`}
+                >
+                  线上 Cloudflare
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setServerUrl(LOCAL_CLOUD_SYNC_URL)}
+                  className={`flex-1 cursor-pointer rounded-full border-[1.4px] py-1 text-[11px] font-extrabold transition ${
+                    serverUrl.trim() === LOCAL_CLOUD_SYNC_URL
+                      ? 'border-[#5A4032] bg-[#FFE38D] text-[#4B362A]'
+                      : 'border-[#DEC9B3] bg-[#FFFDF9] text-[#7A6152]'
+                  }`}
+                >
+                  本地测试
+                </button>
+              </div>
               <input
                 type="url"
                 value={serverUrl}
                 onChange={(e) => setServerUrl(e.target.value)}
-                placeholder="https://xx1ove-cloud-sync.xxx.workers.dev"
+                placeholder="https://xx1ove-cloud-sync.xx1ove-cloud-sync.workers.dev"
                 className="cookie-input w-full rounded-[12px] px-3 py-2 font-journal-num text-[12px] font-bold"
               />
               <button
                 type="button"
                 onClick={async () => {
+                  const nextUrl = serverUrl.trim() || DEFAULT_CLOUD_SYNC_URL;
                   await settingsRepo.save({
                     accountSpace: {
                       ...space,
                       cloudSync: {
                         ...space.cloudSync,
-                        serverUrl: serverUrl.trim() || DEFAULT_CLOUD_SYNC_URL,
+                        serverUrl: nextUrl,
                       },
                     },
                   });
-                  await refreshCloudStatus(false);
+                  try {
+                    await checkSyncHealth(nextUrl);
+                    setServerHealth('online');
+                    showToast('中转服务已连通');
+                  } catch (err) {
+                    setServerHealth('offline');
+                    showToast(err instanceof Error ? err.message : '连接失败');
+                  }
                 }}
                 className="cookie-btn-soft w-full rounded-full bg-[#FFFDF9] py-2 text-[12px] font-extrabold text-[#4B362A]"
               >
