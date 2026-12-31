@@ -479,9 +479,12 @@ html[data-theme='dark'] .cookie-btn-soft {
 html[data-theme='dark'] .bg-\[\#FFFDF9\],
 html[data-theme='dark'] .bg-\[\#FFFDF9\]\/96,
 html[data-theme='dark'] .bg-\[\#FFFDF9\]\/95,
+html[data-theme='dark'] .bg-\[\#FFFDF9\]\/94,
 html[data-theme='dark'] .bg-\[\#FFFDF9\]\/92,
 html[data-theme='dark'] .bg-\[\#FFFDF9\]\/90,
-html[data-theme='dark'] .bg-\[\#FFFDF9\]\/85 {
+html[data-theme='dark'] .bg-\[\#FFFDF9\]\/85,
+html[data-theme='dark'] .bg-\[\#FFFDF9\]\/80,
+html[data-theme='dark'] .bg-\[\#FFFDF9\]\/75 {
   background-color: #2B221D;
 }
 
@@ -491,7 +494,11 @@ html[data-theme='dark'] .bg-\[\#FCF5E8\]\/96 {
 }
 
 html[data-theme='dark'] .bg-\[\#FFF9EC\],
+html[data-theme='dark'] .bg-\[\#FFF9EC\]\/95,
+html[data-theme='dark'] .bg-\[\#FFFBF2\],
+html[data-theme='dark'] .bg-\[\#F7EEE0\],
 html[data-theme='dark'] .bg-\[\#FAF4E8\],
+html[data-theme='dark'] .bg-\[\#FAF4E8\]\/85,
 html[data-theme='dark'] .bg-\[\#FAF4E8\]\/80,
 html[data-theme='dark'] .bg-\[\#FAF4E8\]\/70,
 html[data-theme='dark'] .bg-\[\#FAF2E5\],
@@ -501,11 +508,73 @@ html[data-theme='dark'] .bg-\[\#FCF8F1\]\/80 {
   background-color: #241D18;
 }
 
+/* 深色模式下柔和底色小标签/统计卡也同步切换为低饱和暗可可底 + 亮暖文字 */
+html[data-theme='dark'] .bg-\[\#FDECE8\],
+html[data-theme='dark'] .bg-\[\#FDECE8\]\/95,
+html[data-theme='dark'] .bg-\[\#FDE6E0\] {
+  background-color: #3E2623;
+  color: #FFB4A7;
+}
+html[data-theme='dark'] .bg-\[\#FDECE8\] *,
+html[data-theme='dark'] .bg-\[\#FDECE8\]\/95 *,
+html[data-theme='dark'] .bg-\[\#FDE6E0\] * {
+  color: #FFB4A7;
+}
+
+html[data-theme='dark'] .bg-\[\#FFF4D6\],
+html[data-theme='dark'] .bg-\[\#FFF4C9\],
+html[data-theme='dark'] .bg-\[\#FFF4CC\],
+html[data-theme='dark'] .bg-\[\#FFF2BE\],
+html[data-theme='dark'] .bg-\[\#FFF2BE\]\/95,
+html[data-theme='dark'] .bg-\[\#FFF7D6\],
+html[data-theme='dark'] .bg-\[\#FFECC7\] {
+  background-color: #3A301F;
+  color: #FFE08E;
+}
+html[data-theme='dark'] .bg-\[\#FFF4D6\] *,
+html[data-theme='dark'] .bg-\[\#FFF4C9\] *,
+html[data-theme='dark'] .bg-\[\#FFF4CC\] *,
+html[data-theme='dark'] .bg-\[\#FFF2BE\] *,
+html[data-theme='dark'] .bg-\[\#FFF2BE\]\/95 *,
+html[data-theme='dark'] .bg-\[\#FFF7D6\] *,
+html[data-theme='dark'] .bg-\[\#FFECC7\] * {
+  color: #FFE08E;
+}
+
+html[data-theme='dark'] .bg-\[\#DFF3E2\] {
+  background-color: #203525;
+  color: #ACE0B4;
+}
+html[data-theme='dark'] .bg-\[\#DFF3E2\] * {
+  color: #ACE0B4;
+}
+
+html[data-theme='dark'] .bg-\[\#DCF0FD\],
+html[data-theme='dark'] .bg-\[\#E2F1FC\],
+html[data-theme='dark'] .bg-\[\#C6E2F6\] {
+  background-color: #1F3240;
+  color: #A9D8FA;
+}
+html[data-theme='dark'] .bg-\[\#DCF0FD\] *,
+html[data-theme='dark'] .bg-\[\#E2F1FC\] *,
+html[data-theme='dark'] .bg-\[\#C6E2F6\] * {
+  color: #A9D8FA;
+}
+
+html[data-theme='dark'] .bg-\[\#EDE1FA\] {
+  background-color: #302640;
+  color: #DAC4FA;
+}
+html[data-theme='dark'] .bg-\[\#EDE1FA\] * {
+  color: #DAC4FA;
+}
+
 html[data-theme='dark'] .hover\:bg-\[\#FFF9EC\]:hover,
 html[data-theme='dark'] .hover\:bg-\[\#FAF1E4\]:hover {
   background-color: #332922;
 }
 
+html[data-theme='dark'] .text-\[\#3D2B20\],
 html[data-theme='dark'] .text-\[\#4B362A\],
 html[data-theme='dark'] .text-\[\#5A4032\],
 html[data-theme='dark'] .text-\[\#5B4539\] {
@@ -529,36 +598,73 @@ html[data-theme='dark'] .text-\[\#9B8577\] {
   color: #AC9783;
 }
 
-/* 明亮糖果色高亮按钮在深色模式下依然保持深可可字确保高对比度 */
+html[data-theme='dark'] .text-\[\#7A541A\],
+html[data-theme='dark'] .text-\[\#6E4D1B\],
+html[data-theme='dark'] .text-\[\#6A4C1B\],
+html[data-theme='dark'] .text-\[\#5B4117\],
+html[data-theme='dark'] .text-\[\#7D5A36\] {
+  color: #F2CF78;
+}
+
+html[data-theme='dark'] .text-\[\#8E3F35\],
+html[data-theme='dark'] .text-\[\#A9493E\] {
+  color: #FFB4A7;
+}
+
+html[data-theme='dark'] .text-\[\#2F6638\] {
+  color: #ACE0B4;
+}
+
+html[data-theme='dark'] .text-\[\#2D5575\] {
+  color: #A9D8FA;
+}
+
+/* 高饱和糖果主按钮在深色模式下保持深可可字，确保高对比度 */
 html[data-theme='dark'] .bg-\[\#FFA495\],
+html[data-theme='dark'] .bg-\[\#FFB3A6\],
 html[data-theme='dark'] .bg-\[\#FFE38D\],
-html[data-theme='dark'] .bg-\[\#FFE89E\],
-html[data-theme='dark'] .bg-\[\#FFF4C9\],
-html[data-theme='dark'] .bg-\[\#FFF4CC\],
-html[data-theme='dark'] .bg-\[\#FFF4D6\],
-html[data-theme='dark'] .bg-\[\#FFECC7\],
-html[data-theme='dark'] .bg-\[\#DFF3E2\],
-html[data-theme='dark'] .bg-\[\#FDECE8\] {
-  color: #3D2B20;
+html[data-theme='dark'] .bg-\[\#FFE89E\] {
+  color: #33231A;
 }
 html[data-theme='dark'] .bg-\[\#FFA495\] *,
+html[data-theme='dark'] .bg-\[\#FFB3A6\] *,
 html[data-theme='dark'] .bg-\[\#FFE38D\] *,
-html[data-theme='dark'] .bg-\[\#FFE89E\] *,
-html[data-theme='dark'] .bg-\[\#FFF4C9\] *,
-html[data-theme='dark'] .bg-\[\#FFF4CC\] *,
-html[data-theme='dark'] .bg-\[\#DFF3E2\] * {
-  color: #3D2B20;
+html[data-theme='dark'] .bg-\[\#FFE89E\] * {
+  color: #33231A;
 }
 
 html[data-theme='dark'] .border-\[\#DFCAB4\],
 html[data-theme='dark'] .border-\[\#E5D3BE\],
 html[data-theme='dark'] .border-\[\#E6D6C2\],
 html[data-theme='dark'] .border-\[\#E4D4C0\],
+html[data-theme='dark'] .border-\[\#E2CEB7\],
+html[data-theme='dark'] .border-\[\#E0CEB9\],
+html[data-theme='dark'] .border-\[\#E0C173\],
+html[data-theme='dark'] .border-\[\#E4C77B\],
+html[data-theme='dark'] .border-\[\#DFBE68\],
+html[data-theme='dark'] .border-\[\#E8CE96\],
+html[data-theme='dark'] .border-\[\#95C99C\],
+html[data-theme='dark'] .border-\[\#9DC6E6\],
+html[data-theme='dark'] .border-\[\#E9B5AC\],
+html[data-theme='dark'] .border-\[\#F0C1B8\],
+html[data-theme='dark'] .border-\[\#D7C0A8\],
 html[data-theme='dark'] .border-\[\#DEC9B3\],
 html[data-theme='dark'] .border-\[\#CDB7A0\],
+html[data-theme='dark'] .border-\[\#CDB49A\],
+html[data-theme='dark'] .border-\[\#BA9B7C\],
 html[data-theme='dark'] .border-\[\#C9AE93\],
 html[data-theme='dark'] .border-\[\#C5A98D\] {
   border-color: #544237;
+}
+
+html[data-theme='dark'] .shadow-\[0_2px_0_\#EDE0D0\],
+html[data-theme='dark'] .shadow-\[0_2px_0_\#EFE0B8\],
+html[data-theme='dark'] .shadow-\[0_2px_0_\#F5D5CE\],
+html[data-theme='dark'] .shadow-\[0_2px_0_\#E6D3BE\],
+html[data-theme='dark'] .shadow-\[0_2px_0_\#EFE1D0\],
+html[data-theme='dark'] .shadow-\[0_4px_0_\#E8D7C4\,0_8px_16px_rgba\(105\,76\,52\,0\.06\)\],
+html[data-theme='dark'] .shadow-\[0_5px_0_\#E2CEB7\,0_12px_24px_rgba\(105\,76\,52\,0\.09\)\] {
+  box-shadow: 0 3px 0 #140F0C;
 }
 
 html[data-theme='dark'] .divide-\[\#EFE5D7\] > :not(:last-child) {

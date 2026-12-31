@@ -420,13 +420,6 @@ export function App() {
             hasDemoItems={hasDemoItems}
             onNavigateSubPage={(sub) => pushRoute({ kind: 'settings', subPage: sub })}
             onBack={popRoute}
-            onLockJournalNow={(jid) =>
-              setUnlockedJournalIds((prev) => {
-                const copy = { ...prev };
-                delete copy[jid];
-                return copy;
-              })
-            }
           />
         ) : (
           <>
@@ -493,6 +486,7 @@ export function App() {
                     plans={activePlans}
                     letters={activeLetters}
                     activeJournalId={activeJournal.id}
+                    language={settings.language}
                     focusPlanId={focusPlanId}
                     onConsumeFocusPlanId={() => setFocusPlanId(null)}
                     onBack={canGoBackOnTab ? popRoute : undefined}
@@ -544,7 +538,11 @@ export function App() {
               </>
             )}
 
-            <BottomNav activeTab={activeTab} onChange={selectBottomTab} />
+            <BottomNav
+              activeTab={activeTab}
+              language={settings.language}
+              onChange={selectBottomTab}
+            />
           </>
         )}
 

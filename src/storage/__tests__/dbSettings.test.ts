@@ -52,4 +52,31 @@ describe('normalizeSettings & multi-journal compatibility', () => {
     expect(resolveJournalId(undefined)).toBe(DEFAULT_JOURNAL_ID);
     expect(resolveJournalId('book_trip')).toBe('book_trip');
   });
+
+  it('supports hiding top banners (empty array), multi-banner up to 3, and tri-lingual language codes', () => {
+    const anns = [
+      { id: 'a1', label: '纪念1', date: '2025-01-01', monthDay: '01-01', mode: 'memorial' as const, icon: 'heart' },
+      { id: 'a2', label: '纪念2', date: '2025-02-02', monthDay: '02-02', mode: 'memorial' as const, icon: 'cake' },
+      { id: 'a3', label: '纪念3', date: '2025-03-03', monthDay: '03-03', mode: 'countdown' as const, icon: 'ring' },
+      { id: 'a4', label: '纪念4', date: '2025-04-04', monthDay: '04-04', mode: 'countdown' as const, icon: 'gift' },
+    ];
+
+    const hidden = normalizeSettings({
+      anniversaries: anns,
+      featuredBannerIds: [],
+      language: 'zh-TW',
+    });
+    expect(hidden.featuredBannerIds).toEqual([]);
+    expect(hidden.featuredBannerId).toBeUndefined();
+    expect(hidden.language).toBe('zh-TW');
+
+    const capped = normalizeSettings({
+      anniversaries: anns,
+      featuredBannerIds: ['a1', 'a2', 'a3', 'a4'],
+      language: 'en',
+    });
+    expect(capped.featuredBannerIds).toEqual(['a1', 'a2', 'a3']);
+    expect(capped.featuredBannerId).toBe('a1');
+    expect(capped.language).toBe('en');
+  });
 });

@@ -12,6 +12,7 @@ import type {
   AppSettings,
 } from '../types/models';
 import { getAnniversaryBannerDisplay, getTodayStr } from '../utils/dateUtils';
+import { useIsDarkTheme } from '../utils/useIsDarkTheme';
 import { CookieColorPicker } from './CookieColorPicker';
 import { CookieDatePicker } from './CookieDatePicker';
 import {
@@ -38,9 +39,42 @@ export function BannerAnniversaryModal({
   const [icon, setIcon] = useState('🎂');
   const [color, setColor] = useState<AnniversaryColorKey>('peach');
   const [setAsFeatured, setSetAsFeatured] = useState(true);
+  const [limitTip, setLimitTip] = useState('');
+  const isDark = useIsDarkTheme();
 
-  const handleSelectFeatured = async (id: string) => {
-    await onSaveSettings({ featuredBannerId: id });
+  const currentFeaturedIds = Array.isArray(settings.featuredBannerIds)
+    ? settings.featuredBannerIds
+    : settings.featuredBannerId
+      ? [settings.featuredBannerId]
+      : [];
+
+  const handleToggleFeatured = async (id: string) => {
+    setLimitTip('');
+    if (currentFeaturedIds.includes(id)) {
+      const next = currentFeaturedIds.filter((x) => x !== id);
+      await onSaveSettings({
+        featuredBannerIds: next,
+        featuredBannerId: next[0],
+      });
+      return;
+    }
+    if (currentFeaturedIds.length >= 3) {
+      setLimitTip('顶部最多同时展示 3 个纪念日');
+      return;
+    }
+    const next = [...currentFeaturedIds, id];
+    await onSaveSettings({
+      featuredBannerIds: next,
+      featuredBannerId: next[0],
+    });
+  };
+
+  const handleHideAllFeatured = async () => {
+    setLimitTip('');
+    await onSaveSettings({
+      featuredBannerIds: [],
+      featuredBannerId: undefined,
+    });
   };
 
   const handleUpdateColor = async (id: string, nextColor: AnniversaryColorKey) => {
@@ -64,24 +98,29 @@ export function BannerAnniversaryModal({
       color,
     };
     const nextList = [...settings.anniversaries, newItem];
+    const nextFeatured =
+      setAsFeatured && currentFeaturedIds.length < 3
+        ? [...currentFeaturedIds, newItem.id]
+        : currentFeaturedIds;
     await onSaveSettings({
       anniversaries: nextList,
-      ...(setAsFeatured ? { featuredBannerId: newItem.id } : {}),
+      featuredBannerIds: nextFeatured,
+      featuredBannerId: nextFeatured[0],
     });
     setLabel('');
   };
 
   const handleDelete = async (id: string) => {
     const nextList = settings.anniversaries.filter((a) => a.id !== id);
-    const nextFeatured =
-      settings.featuredBannerId === id ? nextList[0]?.id : settings.featuredBannerId;
+    const nextFeatured = currentFeaturedIds.filter((x) => x !== id);
     await onSaveSettings({
       anniversaries: nextList,
-      featuredBannerId: nextFeatured,
+      featuredBannerIds: nextFeatured,
+      featuredBannerId: nextFeatured[0],
     });
   };
 
-  const selectedPreset = getAnniversaryColorPreset(color);
+  const selectedPreset = getAnniversaryColorPreset(color, isDark);
 
   const previewText = label.trim()
     ? getAnniversaryBannerDisplay({ label: label.trim(), date, mode }).fullText
@@ -120,6 +159,29 @@ export function BannerAnniversaryModal({
           </button>
         </div>
 
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <span className="font-journal-num text-[11.5px] font-extrabold text-[#7D6658]">
+            顶部展示 · {currentFeaturedIds.length} / 3
+          </span>
+          <button
+            type="button"
+            onClick={handleHideAllFeatured}
+            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
+              currentFeaturedIds.length === 0
+                ? 'border-[#5A4032] bg-[#FFE38D] text-[#4B362A]'
+                : 'border-[#DFCAB4] bg-[#FFFDF9] text-[#7D6658]'
+            }`}
+          >
+            {currentFeaturedIds.length === 0 ? '✓ 顶部已隐藏' : '顶部不显示'}
+          </button>
+        </div>
+
+        {limitTip && (
+          <div className="mb-2 rounded-xl bg-[#FFF4C9] px-3 py-1.5 text-[11.5px] font-extrabold text-[#7A5413]">
+            {limitTip}
+          </div>
+        )}
+
         <div className="space-y-2.5">
           {settings.anniversaries.length === 0 ? (
             <div className="rounded-2xl border-[1.8px] border-dashed border-[#DFCBB5] bg-[#FAF4E8] px-4 py-5 text-center text-[12.5px] font-medium text-[#8C7362]">
@@ -128,19 +190,19 @@ export function BannerAnniversaryModal({
           ) : (
             settings.anniversaries.map((item) => {
               const info = getAnniversaryBannerDisplay(item);
-              const isFeatured = settings.featuredBannerId === item.id;
-              const preset = getAnniversaryColorPreset(item.color);
+              const isFeatured = currentFeaturedIds.includes(item.id);
+              const preset = getAnniversaryColorPreset(item.color, isDark);
 
               return (
                 <div
                   key={item.id}
-                  onClick={() => handleSelectFeatured(item.id)}
+                  onClick={() => handleToggleFeatured(item.id)}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      handleSelectFeatured(item.id);
+                      handleToggleFeatured(item.id);
                     }
                   }}
                   style={{

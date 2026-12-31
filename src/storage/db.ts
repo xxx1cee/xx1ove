@@ -111,20 +111,88 @@ export const ANNIVERSARY_COLORS: AnniversaryColorPreset[] = [
   },
 ];
 
+export const DARK_ANNIVERSARY_COLORS: Record<string, Omit<AnniversaryColorPreset, 'key' | 'label'>> = {
+  peach: {
+    bg: '#3B2623',
+    border: '#7C4D46',
+    shadow: '#1A1110',
+    text: '#FFB4A7',
+    swatch: '#FFA596',
+  },
+  sakura: {
+    bg: '#3A252F',
+    border: '#7B4A62',
+    shadow: '#1A1015',
+    text: '#FFB8D6',
+    swatch: '#FFACD0',
+  },
+  butter: {
+    bg: '#382F1D',
+    border: '#7A6438',
+    shadow: '#19140C',
+    text: '#FFE28B',
+    swatch: '#FFE07D',
+  },
+  mint: {
+    bg: '#203324',
+    border: '#446E4E',
+    shadow: '#0E1710',
+    text: '#B2E4B9',
+    swatch: '#A7D9AE',
+  },
+  sky: {
+    bg: '#1E2F3D',
+    border: '#426887',
+    shadow: '#0E161D',
+    text: '#A8D9FB',
+    swatch: '#9ECFF2',
+  },
+  lavender: {
+    bg: '#2F253D',
+    border: '#634E82',
+    shadow: '#15101D',
+    text: '#D8C2FA',
+    swatch: '#C9B1EB',
+  },
+  caramel: {
+    bg: '#372A1E',
+    border: '#72563E',
+    shadow: '#19130D',
+    text: '#EDC59A',
+    swatch: '#E3B88C',
+  },
+  coral: {
+    bg: '#3C291F',
+    border: '#7A523D',
+    shadow: '#1B120E',
+    text: '#FFC09A',
+    swatch: '#FFB38A',
+  },
+};
+
 export function getAnniversaryColorPreset(
   key?: AnniversaryColorKey,
+  isDark = false,
 ): AnniversaryColorPreset {
   if (key && isHexColor(key)) {
-    const derived = deriveAnniversaryPaletteFromHex(key);
+    const derived = deriveAnniversaryPaletteFromHex(key, isDark);
     return {
       key: normalizeHex(key),
       label: '自定义',
       ...derived,
     };
   }
-  return (
-    ANNIVERSARY_COLORS.find((c) => c.key === key) ?? ANNIVERSARY_COLORS[0]
-  );
+  const base =
+    ANNIVERSARY_COLORS.find((c) => c.key === key) ?? ANNIVERSARY_COLORS[0];
+  if (isDark) {
+    const dark = DARK_ANNIVERSARY_COLORS[base.key] ?? DARK_ANNIVERSARY_COLORS.peach;
+    return {
+      key: base.key,
+      label: base.label,
+      ...dark,
+    };
+  }
+  return base;
 }
 
 export const JOURNAL_COVER_COLORS: Array<{
@@ -144,18 +212,40 @@ export const JOURNAL_COVER_COLORS: Array<{
   { key: 'lavender', label: '芋泥紫', bg: '#DFCEF8', softBg: '#F3ECFC', border: '#B99EE0' },
 ];
 
-export function getJournalCoverPreset(key?: JournalCoverColorKey) {
+const DARK_JOURNAL_SOFT_BG: Record<string, { softBg: string; border: string }> = {
+  butter: { softBg: '#352D1E', border: '#8E7541' },
+  peach: { softBg: '#382522', border: '#91574E' },
+  sakura: { softBg: '#38242D', border: '#905570' },
+  caramel: { softBg: '#35291E', border: '#896647' },
+  mint: { softBg: '#203224', border: '#4E7D57' },
+  aqua: { softBg: '#1E3231', border: '#4B7D7A' },
+  sky: { softBg: '#1E2D3A', border: '#4C7496' },
+  lavender: { softBg: '#2E253A', border: '#6E5990' },
+};
+
+export function getJournalCoverPreset(
+  key?: JournalCoverColorKey,
+  isDark = false,
+) {
   if (key && isHexColor(key)) {
-    const derived = deriveJournalCoverFromHex(key);
+    const derived = deriveJournalCoverFromHex(key, isDark);
     return {
       key: normalizeHex(key),
       label: '自定义',
       ...derived,
     };
   }
-  return (
-    JOURNAL_COVER_COLORS.find((c) => c.key === key) ?? JOURNAL_COVER_COLORS[0]
-  );
+  const base =
+    JOURNAL_COVER_COLORS.find((c) => c.key === key) ?? JOURNAL_COVER_COLORS[0];
+  if (isDark) {
+    const dark = DARK_JOURNAL_SOFT_BG[base.key] ?? DARK_JOURNAL_SOFT_BG.butter;
+    return {
+      ...base,
+      softBg: dark.softBg,
+      border: dark.border,
+    };
+  }
+  return base;
 }
 
 const VALID_JOURNAL_ICONS: JournalIconKey[] = [
@@ -185,6 +275,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   loveStartDate: '2025-05-20',
   coupleTitle: '我们的恋爱手账',
   featuredBannerId: 'ann-love',
+  featuredBannerIds: ['ann-love'],
   anniversaries: [
     {
       id: 'ann-love',
@@ -261,10 +352,18 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
     };
   });
 
-  const featuredBannerId =
-    raw.featuredBannerId && anniversaries.some((a) => a.id === raw.featuredBannerId)
-      ? raw.featuredBannerId
-      : anniversaries[0]?.id;
+  const validAnnIdSet = new Set(anniversaries.map((a) => a.id));
+  let featuredBannerIds: string[];
+  if (Array.isArray(raw.featuredBannerIds)) {
+    featuredBannerIds = Array.from(
+      new Set(raw.featuredBannerIds.filter((id) => validAnnIdSet.has(id))),
+    ).slice(0, 3);
+  } else if (raw.featuredBannerId && validAnnIdSet.has(raw.featuredBannerId)) {
+    featuredBannerIds = [raw.featuredBannerId];
+  } else {
+    featuredBannerIds = anniversaries[0] ? [anniversaries[0].id] : [];
+  }
+  const featuredBannerId = featuredBannerIds[0];
 
   const rawJournals =
     Array.isArray(raw.journals) && raw.journals.length > 0
@@ -328,7 +427,10 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
       ? raw.fontScale
       : 'md';
 
-  const validLanguage: AppLanguage = 'zh-CN';
+  const validLanguage: AppLanguage =
+    raw.language === 'zh-TW' || raw.language === 'en' || raw.language === 'zh-CN'
+      ? raw.language
+      : 'zh-CN';
 
   return {
     ...DEFAULT_SETTINGS,
@@ -338,6 +440,7 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
     coupleTitle: activeJournal.name,
     anniversaries,
     featuredBannerId,
+    featuredBannerIds,
     journals,
     activeJournalId: activeJournal.id,
     photoQuality: validPhotoQuality,
@@ -350,6 +453,7 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
       account: raw.accountSpace?.account ?? null,
       partner: raw.accountSpace?.partner ?? null,
       pendingInvite: raw.accountSpace?.pendingInvite ?? null,
+      cloudSync: raw.accountSpace?.cloudSync ?? null,
     },
   };
 }

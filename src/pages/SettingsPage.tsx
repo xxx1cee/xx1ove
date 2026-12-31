@@ -25,6 +25,7 @@ import { CookieColorPicker } from '../components/CookieColorPicker';
 import { CookieDatePicker } from '../components/CookieDatePicker';
 import { AnniversaryBadgeIcon } from '../components/CuteIcons';
 import { JournalBookCoverThumb } from '../components/JournalBookCoverThumb';
+import { createT, getLanguageLabel, LANGUAGE_OPTIONS } from '../i18n';
 import {
   exportBackupZip,
   importBackupZip,
@@ -32,6 +33,10 @@ import {
   type BackupImportMode,
   type BackupInspection,
 } from '../storage/backupService';
+import {
+  DEFAULT_CLOUD_SYNC_URL,
+  logoutCloud,
+} from '../storage/cloudSyncService';
 import {
   ANNIVERSARY_COLORS,
   clearDemoData,
@@ -44,6 +49,7 @@ import type {
   AnniversaryColorKey,
   AnniversaryItem,
   AnniversaryMode,
+  AppLanguage,
   AppSettings,
   FontFamilyMode,
   FontScaleMode,
@@ -54,6 +60,7 @@ import type {
 } from '../types/models';
 import { getAnniversaryBannerDisplay, getTodayStr } from '../utils/dateUtils';
 import { hashJournalPassword, verifyJournalPassword } from '../utils/passcode';
+import { useIsDarkTheme } from '../utils/useIsDarkTheme';
 
 export const APP_VERSION = 'v1.0.0';
 export const APP_PACKAGE_ID = 'com.xxlove.xxlove';
@@ -73,44 +80,9 @@ interface SettingsPageProps {
   hasDemoItems: boolean;
   onNavigateSubPage: (sub: SettingsSubPage) => void;
   onBack: () => void;
-  onLockJournalNow?: (journalId: string) => void;
 }
 
-const THEME_LABELS: Record<ThemeMode, string> = {
-  light: '浅色',
-  dark: '深色',
-  system: '跟随系统',
-};
-
-const STICKER_LABELS: Record<StickerStyle, string> = {
-  washi: '纸胶带',
-  minimal: '柔和纯色',
-  none: '关闭贴纸',
-};
-
-const FONT_FAMILY_LABELS: Record<FontFamilyMode, string> = {
-  system: '与系统一致',
-  rounded: '圆润手账',
-  serif: '优雅宋体',
-};
-
-const FONT_SCALE_LABELS: Record<FontScaleMode, string> = {
-  sm: '偏小',
-  md: '标准',
-  lg: '偏大',
-};
-
 const ANNIVERSARY_ICONS = ['💕', '🎂', '💍', '✈️', '🌸', '🎁', '⛰️'];
-
-const SUBPAGE_TITLES: Record<SettingsSubPage, string> = {
-  root: '设置',
-  appearance: '外观',
-  font: '字体',
-  anniversaries: '纪念日与倒数日',
-  journalLock: '手账密码',
-  backup: '本地导出与备份',
-  about: '关于应用',
-};
 
 function formatByteSize(bytes: number): string {
   if (bytes >= 1024 * 1024) {
@@ -125,14 +97,11 @@ export function SettingsPage({
   hasDemoItems,
   onNavigateSubPage,
   onBack,
-  onLockJournalNow,
 }: SettingsPageProps) {
+  const isDark = useIsDarkTheme();
+  const t = createT(settings.language);
   const [toast, setToast] = useState('');
-
-  // 下拉菜单展开状态（全页面无浮层弹窗编辑）
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
-
-  // 退出登录确认弹窗（破坏性操作保留确认弹窗）
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
 
   // 纪念日内嵌新增状态
@@ -143,14 +112,15 @@ export function SettingsPage({
   const [annColor, setAnnColor] = useState<AnniversaryColorKey>('peach');
   const [annSetFeatured, setAnnSetFeatured] = useState(true);
 
-  // 手账密码内嵌下拉面板状态
+  // 手账密码状态：已加密手账默认只展示「修改密码」「关闭密码」，点击后再展开对应输入框
   const [expandedBookId, setExpandedBookId] = useState<string | null>(null);
+  const [lockAction, setLockAction] = useState<'idle' | 'change' | 'disable'>('idle');
   const [currentPinInput, setCurrentPinInput] = useState('');
   const [newPinInput, setNewPinInput] = useState('');
   const [confirmPinInput, setConfirmPinInput] = useState('');
   const [lockError, setLockError] = useState('');
 
-  // 本地导出与备份状态（完全内嵌，不弹窗）
+  // 本地导出与备份状态（完全内嵌）
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupBusyText, setBackupBusyText] = useState('');
   const [pendingImport, setPendingImport] = useState<{
@@ -165,10 +135,48 @@ export function SettingsPage({
   const currentFontFamily: FontFamilyMode = settings.fontFamily ?? 'system';
   const currentFontScale: FontScaleMode = settings.fontScale ?? 'md';
   const currentQuality: PhotoQualityMode = settings.photoQuality ?? 'balanced';
+  const currentLanguage: AppLanguage = settings.language ?? 'zh-CN';
+
+  const themeLabels: Record<ThemeMode, string> = {
+    light: t('themeLight'),
+    dark: t('themeDark'),
+    system: t('themeSystem'),
+  };
+  const stickerLabels: Record<StickerStyle, string> = {
+    washi: t('stickerWashi'),
+    minimal: t('stickerMinimal'),
+    none: t('stickerNone'),
+  };
+  const fontFamilyLabels: Record<FontFamilyMode, string> = {
+    system: t('fontSystem'),
+    rounded: t('fontRounded'),
+    serif: t('fontSerif'),
+  };
+  const fontScaleLabels: Record<FontScaleMode, string> = {
+    sm: t('fontSm'),
+    md: t('fontMd'),
+    lg: t('fontLg'),
+  };
+  const subpageTitles: Record<SettingsSubPage, string> = {
+    root: t('settings'),
+    appearance: t('setAppearance'),
+    font: t('setFont'),
+    anniversaries: t('setAnniversaries'),
+    journalLock: t('setJournalLock'),
+    backup: t('setBackup'),
+    about: t('setAbout'),
+  };
+
   const currentQualityLabel =
     PHOTO_QUALITY_OPTIONS.find((o) => o.mode === currentQuality)?.label ?? '高清平衡';
   const lockedBooksCount = settings.journals.filter((j) => Boolean(j.passwordHash)).length;
   const isLoggedIn = Boolean(settings.accountSpace?.account);
+
+  const featuredBannerIds = Array.isArray(settings.featuredBannerIds)
+    ? settings.featuredBannerIds
+    : settings.featuredBannerId
+      ? [settings.featuredBannerId]
+      : [];
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -181,17 +189,58 @@ export function SettingsPage({
 
   const handleLogoutConfirm = async () => {
     setConfirmLogoutOpen(false);
+    const cloud = settings.accountSpace?.cloudSync;
+    if (cloud?.token) {
+      await logoutCloud(cloud.serverUrl || DEFAULT_CLOUD_SYNC_URL, cloud.token);
+    }
     await settingsRepo.save({
       accountSpace: {
+        ...settings.accountSpace,
         account: null,
         partner: null,
         pendingInvite: null,
+        cloudSync: cloud
+          ? {
+              serverUrl: cloud.serverUrl,
+              deviceId: cloud.deviceId,
+            }
+          : null,
       },
     });
     showToast('已退出登录');
   };
 
-  // === 纪念日管理操作 ===
+  // === 纪念日管理（支持不显示，或最多同时展示 3 个） ===
+  const handleToggleFeaturedAnn = async (id: string) => {
+    if (featuredBannerIds.includes(id)) {
+      const next = featuredBannerIds.filter((x) => x !== id);
+      await settingsRepo.save({
+        featuredBannerIds: next,
+        featuredBannerId: next[0],
+      });
+      showToast(next.length === 0 ? '顶部已隐藏' : `顶部已选 ${next.length} / 3`);
+      return;
+    }
+    if (featuredBannerIds.length >= 3) {
+      showToast('顶部最多同时展示 3 个');
+      return;
+    }
+    const next = [...featuredBannerIds, id];
+    await settingsRepo.save({
+      featuredBannerIds: next,
+      featuredBannerId: next[0],
+    });
+    showToast(`顶部已选 ${next.length} / 3`);
+  };
+
+  const handleHideTopBanners = async () => {
+    await settingsRepo.save({
+      featuredBannerIds: [],
+      featuredBannerId: undefined,
+    });
+    showToast('首页顶部已设为不显示');
+  };
+
   const handleAddAnniversary = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = annLabel.trim();
@@ -206,11 +255,14 @@ export function SettingsPage({
       color: annColor,
     };
     const nextList = [...settings.anniversaries, item];
+    const nextFeatured =
+      annSetFeatured && featuredBannerIds.length < 3
+        ? [...featuredBannerIds, item.id]
+        : featuredBannerIds;
     await settingsRepo.save({
       anniversaries: nextList,
-      featuredBannerId: annSetFeatured
-        ? item.id
-        : settings.featuredBannerId ?? item.id,
+      featuredBannerIds: nextFeatured,
+      featuredBannerId: nextFeatured[0],
     });
     setAnnLabel('');
     showToast(`已添加「${clean}」`);
@@ -224,23 +276,20 @@ export function SettingsPage({
     });
   };
 
-  const handleSetFeaturedAnn = async (id: string) => {
-    await settingsRepo.save({ featuredBannerId: id });
-    showToast('已设为顶部展示');
-  };
-
   const handleDeleteAnn = async (id: string) => {
     const nextList = settings.anniversaries.filter((a) => a.id !== id);
+    const nextFeatured = featuredBannerIds.filter((x) => x !== id);
     await settingsRepo.save({
       anniversaries: nextList,
-      featuredBannerId:
-        settings.featuredBannerId === id ? nextList[0]?.id : settings.featuredBannerId,
+      featuredBannerIds: nextFeatured,
+      featuredBannerId: nextFeatured[0],
     });
     showToast('已删除');
   };
 
   // === 手账本密码操作 ===
   const resetLockInputs = () => {
+    setLockAction('idle');
     setCurrentPinInput('');
     setNewPinInput('');
     setConfirmPinInput('');
@@ -272,14 +321,14 @@ export function SettingsPage({
     await settingsRepo.save({ journals: nextJournals });
     resetLockInputs();
     setExpandedBookId(null);
-    showToast(`已为「${book.name}」设置密码`);
+    showToast(book.passwordHash ? `已修改「${book.name}」的密码` : `已为「${book.name}」开启密码`);
   };
 
   const handleRemoveBookPassword = async (book: JournalBook) => {
     if (!book.passwordHash) return;
     const ok = await verifyJournalPassword(currentPinInput, book.passwordHash);
     if (!ok) {
-      setLockError('请输入正确的当前密码以关闭');
+      setLockError('当前密码不正确');
       return;
     }
     const nextJournals = settings.journals.map((j) =>
@@ -297,9 +346,7 @@ export function SettingsPage({
     setBackupBusyText('正在打包备份...');
     try {
       const res = await exportBackupZip();
-      showToast(
-        `备份完成：${formatByteSize(res.sizeBytes)} · ${res.mediaCount} 张图`,
-      );
+      showToast(`备份完成：${formatByteSize(res.sizeBytes)} · ${res.mediaCount} 张图`);
     } catch {
       showToast('导出备份失败，请重试');
     } finally {
@@ -337,13 +384,9 @@ export function SettingsPage({
       });
       setPendingImport(null);
       if (res.mode === 'overwrite') {
-        showToast(
-          `恢复完成：${res.eventsCount} 篇事件 · ${res.mediaCount} 张图`,
-        );
+        showToast(`恢复完成：${res.eventsCount} 篇事件 · ${res.mediaCount} 张图`);
       } else {
-        showToast(
-          `合并完成：新增 ${res.mediaCount} 张图 · 去重 ${res.skippedDuplicates} 条`,
-        );
+        showToast(`合并完成：新增 ${res.mediaCount} 张图 · 去重 ${res.skippedDuplicates} 条`);
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : '导入失败');
@@ -363,7 +406,7 @@ export function SettingsPage({
     }
   };
 
-  const annNewColorPreset = getAnniversaryColorPreset(annColor);
+  const annNewColorPreset = getAnniversaryColorPreset(annColor, isDark);
 
   return (
     <div className="min-h-dvh pb-14">
@@ -377,7 +420,7 @@ export function SettingsPage({
           <ArrowLeft className="h-4.5 w-4.5" strokeWidth={2.6} />
         </button>
         <h1 className="text-[15.5px] font-black text-[#4B362A]">
-          {SUBPAGE_TITLES[subPage]}
+          {subpageTitles[subPage]}
         </h1>
         <span className="h-9 w-9" aria-hidden="true" />
       </header>
@@ -403,12 +446,12 @@ export function SettingsPage({
                     <Palette className="h-4 w-4 text-[#4B362A]" />
                   </span>
                   <span className="text-[14px] font-extrabold text-[#4B362A]">
-                    外观
+                    {t('setAppearance')}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[12px] font-bold text-[#8A7060]">
-                    {THEME_LABELS[currentTheme]}
+                    {themeLabels[currentTheme]}
                   </span>
                   <ChevronRight className="h-4.5 w-4.5 text-[#8A7060]" />
                 </div>
@@ -424,12 +467,12 @@ export function SettingsPage({
                     <Type className="h-4 w-4 text-[#4B362A]" />
                   </span>
                   <span className="text-[14px] font-extrabold text-[#4B362A]">
-                    字体
+                    {t('setFont')}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[12px] font-bold text-[#8A7060]">
-                    {FONT_FAMILY_LABELS[currentFontFamily]} · {FONT_SCALE_LABELS[currentFontScale]}
+                    {fontFamilyLabels[currentFontFamily]} · {fontScaleLabels[currentFontScale]}
                   </span>
                   <ChevronRight className="h-4.5 w-4.5 text-[#8A7060]" />
                 </div>
@@ -445,12 +488,14 @@ export function SettingsPage({
                     <CalendarHeart className="h-4 w-4 text-[#4B362A]" />
                   </span>
                   <span className="text-[14px] font-extrabold text-[#4B362A]">
-                    纪念日与倒数日
+                    {t('setAnniversaries')}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="font-journal-num text-[12px] font-bold text-[#8A7060]">
-                    {settings.anniversaries.length} 条
+                    {featuredBannerIds.length === 0
+                      ? t('topHidden')
+                      : `${featuredBannerIds.length} / 3`}
                   </span>
                   <ChevronRight className="h-4.5 w-4.5 text-[#8A7060]" />
                 </div>
@@ -466,12 +511,12 @@ export function SettingsPage({
                     <Lock className="h-4 w-4 text-[#4B362A]" />
                   </span>
                   <span className="text-[14px] font-extrabold text-[#4B362A]">
-                    手账密码
+                    {t('setJournalLock')}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[12px] font-bold text-[#8A7060]">
-                    {lockedBooksCount > 0 ? `${lockedBooksCount} 本已加密` : '未开启'}
+                    {lockedBooksCount > 0 ? `${lockedBooksCount} 本${t('locked')}` : t('notEnabled')}
                   </span>
                   <ChevronRight className="h-4.5 w-4.5 text-[#8A7060]" />
                 </div>
@@ -479,7 +524,7 @@ export function SettingsPage({
             </section>
 
             <section className="cookie-card-warm overflow-hidden rounded-[22px] divide-y-[1.5px] divide-dashed divide-[#EFE5D7]">
-              {/* 照片清晰度：下拉选择 */}
+              {/* 照片清晰度：下拉选择 + 简洁自然解释 */}
               <div>
                 <button
                   type="button"
@@ -491,7 +536,7 @@ export function SettingsPage({
                       <ImageIcon className="h-4 w-4 text-[#2F6638]" />
                     </span>
                     <span className="text-[14px] font-extrabold text-[#4B362A]">
-                      照片清晰度
+                      {t('setPhotoQuality')}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -519,16 +564,21 @@ export function SettingsPage({
                             setOpenDropdown(null);
                             showToast(`已切换为「${opt.label}」`);
                           }}
-                          className={`flex w-full cursor-pointer items-center justify-between rounded-[13px] border-[1.5px] px-3 py-2 text-left transition ${
+                          className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-[13px] border-[1.5px] px-3 py-2 text-left transition ${
                             active
                               ? 'border-[#5A4032] bg-[#FFF4CC]'
                               : 'border-[#E5D3BE] bg-[#FFFDF9]'
                           }`}
                         >
-                          <span className="text-[13px] font-extrabold text-[#4B362A]">
-                            {opt.label}
-                          </span>
-                          {active && <Check className="h-4 w-4 text-[#4B362A]" strokeWidth={2.8} />}
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-extrabold text-[#4B362A]">
+                              {opt.label}
+                            </div>
+                            <div className="mt-0.5 text-[11px] font-medium text-[#8A7060]">
+                              {opt.desc}
+                            </div>
+                          </div>
+                          {active && <Check className="h-4 w-4 shrink-0 text-[#4B362A]" strokeWidth={2.8} />}
                         </button>
                       );
                     })}
@@ -547,13 +597,13 @@ export function SettingsPage({
                     <HardDrive className="h-4 w-4 text-[#5A4032]" />
                   </span>
                   <span className="text-[14px] font-extrabold text-[#4B362A]">
-                    本地导出与备份
+                    {t('setBackup')}
                   </span>
                 </div>
                 <ChevronRight className="h-4.5 w-4.5 text-[#8A7060]" />
               </button>
 
-              {/* 语言：下拉选择 */}
+              {/* 语言：简繁英三语真实切换下拉 */}
               <div>
                 <button
                   type="button"
@@ -565,12 +615,12 @@ export function SettingsPage({
                       <Globe className="h-4 w-4 text-[#5A3E82]" />
                     </span>
                     <span className="text-[14px] font-extrabold text-[#4B362A]">
-                      语言
+                      {t('setLanguage')}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-[12px] font-bold text-[#8A7060]">
-                      简体中文
+                      {getLanguageLabel(currentLanguage)}
                     </span>
                     <ChevronDown
                       className={`h-4 w-4 text-[#8A7060] transition-transform duration-200 ${
@@ -581,17 +631,30 @@ export function SettingsPage({
                 </button>
 
                 {openDropdown === 'language' && (
-                  <div className="animate-fade-up border-t border-dashed border-[#EFE5D7] bg-[#FAF4E8]/70 px-4 py-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setOpenDropdown(null)}
-                      className="flex w-full cursor-pointer items-center justify-between rounded-[13px] border-[1.5px] border-[#5A4032] bg-[#FFF4CC] px-3 py-2 text-left"
-                    >
-                      <span className="text-[13px] font-extrabold text-[#4B362A]">
-                        简体中文
-                      </span>
-                      <Check className="h-4 w-4 text-[#4B362A]" strokeWidth={2.8} />
-                    </button>
+                  <div className="animate-fade-up space-y-1.5 border-t border-dashed border-[#EFE5D7] bg-[#FAF4E8]/70 px-4 py-2.5">
+                    {LANGUAGE_OPTIONS.map((opt) => {
+                      const active = currentLanguage === opt.code;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={async () => {
+                            await settingsRepo.save({ language: opt.code });
+                            setOpenDropdown(null);
+                          }}
+                          className={`flex w-full cursor-pointer items-center justify-between rounded-[13px] border-[1.5px] px-3 py-2 text-left transition ${
+                            active
+                              ? 'border-[#5A4032] bg-[#FFF4CC]'
+                              : 'border-[#E5D3BE] bg-[#FFFDF9]'
+                          }`}
+                        >
+                          <span className="text-[13px] font-extrabold text-[#4B362A]">
+                            {opt.label}
+                          </span>
+                          {active && <Check className="h-4 w-4 text-[#4B362A]" strokeWidth={2.8} />}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -607,7 +670,7 @@ export function SettingsPage({
                     <Info className="h-4 w-4 text-[#7A6152]" />
                   </span>
                   <span className="text-[14px] font-extrabold text-[#4B362A]">
-                    关于应用
+                    {t('setAbout')}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -636,7 +699,7 @@ export function SettingsPage({
               }`}
             >
               <LogOut className="h-4 w-4" strokeWidth={2.4} />
-              <span>退出登录</span>
+              <span>{t('logout')}</span>
             </button>
           </>
         )}
@@ -644,7 +707,6 @@ export function SettingsPage({
         {/* ==================== 二级页：外观 ==================== */}
         {subPage === 'appearance' && (
           <section className="cookie-card-warm overflow-hidden rounded-[22px] divide-y-[1.5px] divide-dashed divide-[#EFE5D7]">
-            {/* 深色 / 浅色模式 下拉 */}
             <div>
               <button
                 type="button"
@@ -652,11 +714,11 @@ export function SettingsPage({
                 className="flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition hover:bg-[#FFF9EC]"
               >
                 <span className="text-[14px] font-extrabold text-[#4B362A]">
-                  深浅模式
+                  {t('themeMode')}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[12.5px] font-bold text-[#8A7060]">
-                    {THEME_LABELS[currentTheme]}
+                    {themeLabels[currentTheme]}
                   </span>
                   <ChevronDown
                     className={`h-4 w-4 text-[#8A7060] transition-transform duration-200 ${
@@ -684,7 +746,7 @@ export function SettingsPage({
                         }`}
                       >
                         <span className="text-[13px] font-extrabold text-[#4B362A]">
-                          {THEME_LABELS[mode]}
+                          {themeLabels[mode]}
                         </span>
                         {active && <Check className="h-4 w-4 text-[#4B362A]" strokeWidth={2.8} />}
                       </button>
@@ -694,7 +756,6 @@ export function SettingsPage({
               )}
             </div>
 
-            {/* 主题配色 下拉 */}
             <div>
               <button
                 type="button"
@@ -702,11 +763,11 @@ export function SettingsPage({
                 className="flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition hover:bg-[#FFF9EC]"
               >
                 <span className="text-[14px] font-extrabold text-[#4B362A]">
-                  主题配色
+                  {t('themePalette')}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[12.5px] font-bold text-[#8A7060]">
-                    奶油手账
+                    {t('themeCream')}
                   </span>
                   <ChevronDown
                     className={`h-4 w-4 text-[#8A7060] transition-transform duration-200 ${
@@ -723,7 +784,7 @@ export function SettingsPage({
                     className="flex w-full cursor-pointer items-center justify-between rounded-[13px] border-[1.5px] border-[#5A4032] bg-[#FFF4CC] px-3 py-2 text-left"
                   >
                     <span className="text-[13px] font-extrabold text-[#4B362A]">
-                      奶油手账
+                      {t('themeCream')}
                     </span>
                     <Check className="h-4 w-4 text-[#4B362A]" strokeWidth={2.8} />
                   </button>
@@ -731,7 +792,6 @@ export function SettingsPage({
               )}
             </div>
 
-            {/* 贴纸风格（归入外观） 下拉 */}
             <div>
               <button
                 type="button"
@@ -739,11 +799,11 @@ export function SettingsPage({
                 className="flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition hover:bg-[#FFF9EC]"
               >
                 <span className="text-[14px] font-extrabold text-[#4B362A]">
-                  贴纸风格
+                  {t('stickerStyle')}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[12.5px] font-bold text-[#8A7060]">
-                    {STICKER_LABELS[currentSticker]}
+                    {stickerLabels[currentSticker]}
                   </span>
                   <ChevronDown
                     className={`h-4 w-4 text-[#8A7060] transition-transform duration-200 ${
@@ -771,7 +831,7 @@ export function SettingsPage({
                         }`}
                       >
                         <span className="text-[13px] font-extrabold text-[#4B362A]">
-                          {STICKER_LABELS[style]}
+                          {stickerLabels[style]}
                         </span>
                         {active && <Check className="h-4 w-4 text-[#4B362A]" strokeWidth={2.8} />}
                       </button>
@@ -796,7 +856,6 @@ export function SettingsPage({
             </div>
 
             <section className="cookie-card-warm overflow-hidden rounded-[22px] divide-y-[1.5px] divide-dashed divide-[#EFE5D7]">
-              {/* 字体样式 下拉 */}
               <div>
                 <button
                   type="button"
@@ -804,11 +863,11 @@ export function SettingsPage({
                   className="flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition hover:bg-[#FFF9EC]"
                 >
                   <span className="text-[14px] font-extrabold text-[#4B362A]">
-                    字体样式
+                    {t('fontStyle')}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <span className="text-[12.5px] font-bold text-[#8A7060]">
-                      {FONT_FAMILY_LABELS[currentFontFamily]}
+                      {fontFamilyLabels[currentFontFamily]}
                     </span>
                     <ChevronDown
                       className={`h-4 w-4 text-[#8A7060] transition-transform duration-200 ${
@@ -836,7 +895,7 @@ export function SettingsPage({
                           }`}
                         >
                           <span className="text-[13px] font-extrabold text-[#4B362A]">
-                            {FONT_FAMILY_LABELS[f]}
+                            {fontFamilyLabels[f]}
                           </span>
                           {active && <Check className="h-4 w-4 text-[#4B362A]" strokeWidth={2.8} />}
                         </button>
@@ -846,7 +905,6 @@ export function SettingsPage({
                 )}
               </div>
 
-              {/* 字体大小 下拉 */}
               <div>
                 <button
                   type="button"
@@ -854,11 +912,11 @@ export function SettingsPage({
                   className="flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition hover:bg-[#FFF9EC]"
                 >
                   <span className="text-[14px] font-extrabold text-[#4B362A]">
-                    字体大小
+                    {t('fontSize')}
                   </span>
                   <div className="flex items-center gap-1.5">
                     <span className="text-[12.5px] font-bold text-[#8A7060]">
-                      {FONT_SCALE_LABELS[currentFontScale]}
+                      {fontScaleLabels[currentFontScale]}
                     </span>
                     <ChevronDown
                       className={`h-4 w-4 text-[#8A7060] transition-transform duration-200 ${
@@ -886,7 +944,7 @@ export function SettingsPage({
                           }`}
                         >
                           <span className="text-[13px] font-extrabold text-[#4B362A]">
-                            {FONT_SCALE_LABELS[s]}
+                            {fontScaleLabels[s]}
                           </span>
                           {active && <Check className="h-4 w-4 text-[#4B362A]" strokeWidth={2.8} />}
                         </button>
@@ -899,16 +957,37 @@ export function SettingsPage({
           </div>
         )}
 
-        {/* ==================== 二级页：纪念日与倒数日（内嵌无弹窗） ==================== */}
+        {/* ==================== 二级页：纪念日与倒数日（支持不显示 / 最多展示 3 个） ==================== */}
         {subPage === 'anniversaries' && (
           <div className="space-y-4">
+            <div className="cookie-card-warm flex items-center justify-between rounded-[18px] px-4 py-3">
+              <div className="flex items-center gap-2">
+                <span className="text-[13.5px] font-extrabold text-[#4B362A]">
+                  {t('topShow')}
+                </span>
+                <span className="rounded-full bg-[#FFF4D6] px-2 py-0.5 font-journal-num text-[11px] font-extrabold text-[#7A5413]">
+                  {featuredBannerIds.length} / 3
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleHideTopBanners}
+                className={`cursor-pointer rounded-full border-[1.5px] px-3 py-1 text-[11.5px] font-extrabold transition ${
+                  featuredBannerIds.length === 0
+                    ? 'border-[#5A4032] bg-[#FFE38D] text-[#4B362A]'
+                    : 'border-[#DFCAB4] bg-[#FFFDF9] text-[#7D6658]'
+                }`}
+              >
+                {featuredBannerIds.length === 0 ? '✓ 已隐藏' : t('topHidden')}
+              </button>
+            </div>
+
             {settings.anniversaries.length > 0 && (
               <div className="space-y-2.5">
                 {settings.anniversaries.map((item) => {
                   const info = getAnniversaryBannerDisplay(item);
-                  const preset = getAnniversaryColorPreset(item.color);
-                  const isFeatured =
-                    (settings.featuredBannerId ?? settings.anniversaries[0]?.id) === item.id;
+                  const preset = getAnniversaryColorPreset(item.color, isDark);
+                  const isFeatured = featuredBannerIds.includes(item.id);
 
                   return (
                     <div
@@ -933,8 +1012,8 @@ export function SettingsPage({
                         <div className="flex shrink-0 items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleSetFeaturedAnn(item.id)}
-                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
+                            onClick={() => handleToggleFeaturedAnn(item.id)}
+                            className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
                               isFeatured
                                 ? 'border-[#5A4032] bg-[#FFA495] text-[#4B362A]'
                                 : 'border-[#DFCAB4] bg-[#FFFDF9] text-[#6B5345]'
@@ -1062,7 +1141,7 @@ export function SettingsPage({
                     onChange={(e) => setAnnSetFeatured(e.target.checked)}
                     className="h-4 w-4 accent-[#E26255]"
                   />
-                  <span>设为顶部展示</span>
+                  <span>同时展示在顶部</span>
                 </label>
 
                 <button
@@ -1077,7 +1156,7 @@ export function SettingsPage({
           </div>
         )}
 
-        {/* ==================== 二级页：手账密码（按单本手账加密，下拉展开） ==================== */}
+        {/* ==================== 二级页：手账密码（精简交互：已加密点按钮再展开输入框，无立即上锁） ==================== */}
         {subPage === 'journalLock' && (
           <section className="cookie-card-warm overflow-hidden rounded-[22px] divide-y-[1.5px] divide-dashed divide-[#EFE5D7]">
             {settings.journals.map((book) => {
@@ -1113,7 +1192,7 @@ export function SettingsPage({
                             : 'bg-[#FAF1E4] text-[#8A7060]'
                         }`}
                       >
-                        {hasLock ? '已加密' : '未加密'}
+                        {hasLock ? t('locked') : t('unlocked')}
                       </span>
                       <ChevronDown
                         className={`h-4 w-4 text-[#8A7060] transition-transform duration-200 ${
@@ -1125,88 +1204,172 @@ export function SettingsPage({
 
                   {isOpen && (
                     <div className="animate-fade-up space-y-2.5 border-t border-dashed border-[#EFE5D7] bg-[#FAF4E8]/70 px-4 py-3.5">
-                      {hasLock && (
-                        <input
-                          type="password"
-                          inputMode="numeric"
-                          maxLength={12}
-                          value={currentPinInput}
-                          onChange={(e) => {
-                            setCurrentPinInput(e.target.value);
-                            setLockError('');
-                          }}
-                          placeholder="输入当前密码"
-                          className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
-                        />
-                      )}
-
-                      <input
-                        type="password"
-                        inputMode="numeric"
-                        maxLength={12}
-                        value={newPinInput}
-                        onChange={(e) => {
-                          setNewPinInput(e.target.value);
-                          setLockError('');
-                        }}
-                        placeholder={hasLock ? '输入新密码，至少 4 位' : '设置密码，至少 4 位'}
-                        className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
-                      />
-
-                      <input
-                        type="password"
-                        inputMode="numeric"
-                        maxLength={12}
-                        value={confirmPinInput}
-                        onChange={(e) => {
-                          setConfirmPinInput(e.target.value);
-                          setLockError('');
-                        }}
-                        placeholder="再次确认密码"
-                        className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
-                      />
-
-                      {lockError && (
-                        <div className="text-[12px] font-extrabold text-[#C84A3E]">
-                          {lockError}
+                      {!hasLock ? (
+                        <>
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={12}
+                            value={newPinInput}
+                            onChange={(e) => {
+                              setNewPinInput(e.target.value);
+                              setLockError('');
+                            }}
+                            placeholder="设置密码，至少 4 位"
+                            className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
+                          />
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={12}
+                            value={confirmPinInput}
+                            onChange={(e) => {
+                              setConfirmPinInput(e.target.value);
+                              setLockError('');
+                            }}
+                            placeholder="再次确认密码"
+                            className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
+                          />
+                          {lockError && (
+                            <div className="text-[12px] font-extrabold text-[#C84A3E]">
+                              {lockError}
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleSetBookPassword(book)}
+                            className="cookie-btn-sm inline-flex w-full items-center justify-center gap-1 rounded-full bg-[#FFA495] py-2 text-[12.5px] font-extrabold text-[#4B362A]"
+                          >
+                            <Lock className="h-3.5 w-3.5" />
+                            <span>{t('enablePassword')}</span>
+                          </button>
+                        </>
+                      ) : lockAction === 'idle' ? (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLockError('');
+                              setCurrentPinInput('');
+                              setNewPinInput('');
+                              setConfirmPinInput('');
+                              setLockAction('change');
+                            }}
+                            className="cookie-btn-sm inline-flex items-center justify-center gap-1 rounded-full bg-[#FFA495] py-2 text-[12.5px] font-extrabold text-[#4B362A]"
+                          >
+                            <Lock className="h-3.5 w-3.5" />
+                            <span>{t('modifyPassword')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLockError('');
+                              setCurrentPinInput('');
+                              setLockAction('disable');
+                            }}
+                            className="cookie-btn-soft inline-flex items-center justify-center gap-1 rounded-full bg-[#FDECE8] py-2 text-[12.5px] font-extrabold text-[#B84A3E]"
+                          >
+                            <Unlock className="h-3.5 w-3.5" />
+                            <span>{t('disablePassword')}</span>
+                          </button>
                         </div>
-                      )}
-
-                      <div className="flex flex-wrap gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSetBookPassword(book)}
-                          className="cookie-btn-sm inline-flex flex-1 items-center justify-center gap-1 rounded-full bg-[#FFA495] py-2 text-[12.5px] font-extrabold text-[#4B362A]"
-                        >
-                          <Lock className="h-3.5 w-3.5" />
-                          <span>{hasLock ? '修改密码' : '开启密码'}</span>
-                        </button>
-
-                        {hasLock && (
-                          <>
+                      ) : lockAction === 'change' ? (
+                        <>
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={12}
+                            value={currentPinInput}
+                            onChange={(e) => {
+                              setCurrentPinInput(e.target.value);
+                              setLockError('');
+                            }}
+                            placeholder="输入当前密码"
+                            className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
+                          />
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={12}
+                            value={newPinInput}
+                            onChange={(e) => {
+                              setNewPinInput(e.target.value);
+                              setLockError('');
+                            }}
+                            placeholder="输入新密码，至少 4 位"
+                            className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
+                          />
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={12}
+                            value={confirmPinInput}
+                            onChange={(e) => {
+                              setConfirmPinInput(e.target.value);
+                              setLockError('');
+                            }}
+                            placeholder="再次确认新密码"
+                            className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
+                          />
+                          {lockError && (
+                            <div className="text-[12px] font-extrabold text-[#C84A3E]">
+                              {lockError}
+                            </div>
+                          )}
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={resetLockInputs}
+                              className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2 text-[12.5px] font-extrabold text-[#6B5345]"
+                            >
+                              {t('cancel')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSetBookPassword(book)}
+                              className="cookie-btn-sm flex-1 rounded-full bg-[#FFA495] py-2 text-[12.5px] font-extrabold text-[#4B362A]"
+                            >
+                              确认修改
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={12}
+                            value={currentPinInput}
+                            onChange={(e) => {
+                              setCurrentPinInput(e.target.value);
+                              setLockError('');
+                            }}
+                            placeholder="输入当前密码以关闭"
+                            className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
+                          />
+                          {lockError && (
+                            <div className="text-[12px] font-extrabold text-[#C84A3E]">
+                              {lockError}
+                            </div>
+                          )}
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={resetLockInputs}
+                              className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2 text-[12.5px] font-extrabold text-[#6B5345]"
+                            >
+                              {t('cancel')}
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleRemoveBookPassword(book)}
-                              className="cookie-btn-soft inline-flex items-center justify-center gap-1 rounded-full bg-[#FDECE8] px-3.5 py-2 text-[12px] font-extrabold text-[#B84A3E]"
+                              className="cookie-btn-sm flex-1 rounded-full bg-[#FFA495] py-2 text-[12.5px] font-extrabold text-[#4B362A]"
                             >
-                              <Unlock className="h-3.5 w-3.5" />
-                              <span>关闭密码</span>
+                              确认关闭
                             </button>
-                            {onLockJournalNow && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onLockJournalNow(book.id);
-                                  showToast(`「${book.name}」已立即上锁`);
-                                }}
-                                className="cookie-btn-soft rounded-full bg-[#FFFDF9] px-3 py-2 text-[12px] font-extrabold text-[#5A4032]"
-                              >
-                                立即上锁
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
+                          </div>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1215,7 +1378,7 @@ export function SettingsPage({
           </section>
         )}
 
-        {/* ==================== 二级页：本地导出与备份（全内嵌无弹窗） ==================== */}
+        {/* ==================== 二级页：本地导出与备份（自然简短解释） ==================== */}
         {subPage === 'backup' && (
           <div className="space-y-4">
             <section className="cookie-card-warm space-y-3 rounded-[22px] p-4">
@@ -1230,6 +1393,10 @@ export function SettingsPage({
                 )}
               </div>
 
+              <p className="text-[12px] font-medium leading-relaxed text-[#7D6658]">
+                把所有手账、日历、计划和照片打成一份压缩包，换手机或重装时直接导回来。
+              </p>
+
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
@@ -1238,7 +1405,7 @@ export function SettingsPage({
                   className="cookie-btn flex min-h-[42px] items-center justify-center gap-1.5 rounded-[15px] bg-[#FFE38D] py-2 text-[12.5px] font-extrabold text-[#4B362A] disabled:opacity-60"
                 >
                   <Download className="h-4 w-4" strokeWidth={2.4} />
-                  <span>导出 ZIP</span>
+                  <span>{t('exportZip')}</span>
                 </button>
 
                 <button
@@ -1248,7 +1415,7 @@ export function SettingsPage({
                   className="cookie-btn flex min-h-[42px] items-center justify-center gap-1.5 rounded-[15px] bg-[#FFFDF9] py-2 text-[12.5px] font-extrabold text-[#4B362A] disabled:opacity-60"
                 >
                   <Upload className="h-4 w-4" strokeWidth={2.4} />
-                  <span>导入 ZIP</span>
+                  <span>{t('importZip')}</span>
                 </button>
                 <input
                   ref={importInputRef}
@@ -1272,7 +1439,6 @@ export function SettingsPage({
               )}
             </section>
 
-            {/* 内嵌导入预览与覆盖/合并选择面板 */}
             {pendingImport && (
               <section className="cookie-card-warm animate-fade-up space-y-3 rounded-[22px] p-4">
                 <div className="flex items-center justify-between gap-2 text-[12.5px] font-extrabold text-[#4B362A]">
@@ -1300,33 +1466,47 @@ export function SettingsPage({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-2">
                   <button
                     type="button"
                     disabled={backupBusy}
                     onClick={() => setImportMode('overwrite')}
-                    className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-[14px] border-[1.6px] py-2.5 text-[12.5px] font-extrabold transition ${
+                    className={`flex w-full cursor-pointer items-start gap-2.5 rounded-[14px] border-[1.6px] p-3 text-left transition ${
                       importMode === 'overwrite'
-                        ? 'border-[#5A4032] bg-[#FFE89E] text-[#4B362A]'
-                        : 'border-[#E5D3BE] bg-[#FFFDF9] text-[#7D6658]'
+                        ? 'border-[#5A4032] bg-[#FFE89E]'
+                        : 'border-[#E5D3BE] bg-[#FFFDF9]'
                     }`}
                   >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    <span>覆盖当前数据</span>
+                    <RefreshCw className="mt-0.5 h-4 w-4 shrink-0 text-[#4B362A]" />
+                    <div>
+                      <div className="text-[13px] font-black text-[#4B362A]">
+                        {t('overwriteData')}
+                      </div>
+                      <div className="mt-0.5 text-[11.5px] font-medium text-[#70584A]">
+                        用备份包替换现在的内容，适合换手机
+                      </div>
+                    </div>
                   </button>
 
                   <button
                     type="button"
                     disabled={backupBusy}
                     onClick={() => setImportMode('merge')}
-                    className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-[14px] border-[1.6px] py-2.5 text-[12.5px] font-extrabold transition ${
+                    className={`flex w-full cursor-pointer items-start gap-2.5 rounded-[14px] border-[1.6px] p-3 text-left transition ${
                       importMode === 'merge'
-                        ? 'border-[#5A4032] bg-[#DFF3E2] text-[#2F6638]'
-                        : 'border-[#E5D3BE] bg-[#FFFDF9] text-[#7D6658]'
+                        ? 'border-[#5A4032] bg-[#DFF3E2]'
+                        : 'border-[#E5D3BE] bg-[#FFFDF9]'
                     }`}
                   >
-                    <Layers className="h-3.5 w-3.5" />
-                    <span>智能合并</span>
+                    <Layers className="mt-0.5 h-4 w-4 shrink-0 text-[#2F6638]" />
+                    <div>
+                      <div className="text-[13px] font-black text-[#4B362A]">
+                        {t('smartMerge')}
+                      </div>
+                      <div className="mt-0.5 text-[11.5px] font-medium text-[#70584A]">
+                        保留现在的内容，只补进多出来的部分
+                      </div>
+                    </div>
                   </button>
                 </div>
 
@@ -1337,7 +1517,7 @@ export function SettingsPage({
                     onClick={() => setPendingImport(null)}
                     className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2 text-[12.5px] font-extrabold text-[#6B5345]"
                   >
-                    取消
+                    {t('cancel')}
                   </button>
                   <button
                     type="button"
@@ -1357,24 +1537,24 @@ export function SettingsPage({
         {subPage === 'about' && (
           <section className="cookie-card-warm overflow-hidden rounded-[22px] divide-y-[1.5px] divide-dashed divide-[#EFE5D7] px-4 text-[13.5px]">
             <div className="flex items-center justify-between py-3.5">
-              <span className="font-bold text-[#6B5345]">应用名称</span>
+              <span className="font-bold text-[#6B5345]">{t('appName')}</span>
               <span className="font-extrabold text-[#4B362A]">小小手账</span>
             </div>
             <div className="flex items-center justify-between py-3.5">
-              <span className="font-bold text-[#6B5345]">版本号</span>
+              <span className="font-bold text-[#6B5345]">{t('appVersion')}</span>
               <span className="font-journal-num font-extrabold text-[#4B362A]">
                 {APP_VERSION}
               </span>
             </div>
             <div className="flex items-center justify-between py-3.5">
-              <span className="font-bold text-[#6B5345]">应用标识</span>
+              <span className="font-bold text-[#6B5345]">{t('appId')}</span>
               <span className="font-journal-num text-[12.5px] font-bold text-[#8A7060]">
                 {APP_PACKAGE_ID}
               </span>
             </div>
             <div className="flex items-center justify-between py-3.5">
-              <span className="font-bold text-[#6B5345]">数据存储</span>
-              <span className="font-bold text-[#8A7060]">本机离线优先</span>
+              <span className="font-bold text-[#6B5345]">{t('appStorage')}</span>
+              <span className="font-bold text-[#8A7060]">{t('localFirst')}</span>
             </div>
           </section>
         )}
@@ -1394,7 +1574,7 @@ export function SettingsPage({
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-[16px] font-black text-[#4B362A]">
-              确定退出登录吗？
+              {t('confirmLogout')}
             </h3>
             <p className="mt-1.5 text-[12.5px] font-medium text-[#7D6658]">
               退出后本机手账内容依然保留。
@@ -1405,14 +1585,14 @@ export function SettingsPage({
                 onClick={() => setConfirmLogoutOpen(false)}
                 className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2 text-[13px] font-extrabold text-[#6B5345]"
               >
-                取消
+                {t('cancel')}
               </button>
               <button
                 type="button"
                 onClick={handleLogoutConfirm}
                 className="cookie-btn-sm flex-1 rounded-full bg-[#FFA495] py-2 text-[13px] font-extrabold text-[#4B362A]"
               >
-                确认退出
+                {t('confirm')}
               </button>
             </div>
           </div>

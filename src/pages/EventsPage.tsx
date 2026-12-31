@@ -12,6 +12,7 @@ import { EventMediaImage } from '../components/EventMediaImage';
 import { JournalSwitcherPill } from '../components/JournalSwitcherPill';
 import { NotesStreamView } from '../components/NotesStreamView';
 import { PhotoWallView } from '../components/PhotoWallView';
+import { createT } from '../i18n';
 import { getAnniversaryColorPreset } from '../storage/db';
 import type {
   AppSettings,
@@ -24,6 +25,7 @@ import {
   getAnniversaryBannerDisplay,
   groupEventsByYear,
 } from '../utils/dateUtils';
+import { useIsDarkTheme } from '../utils/useIsDarkTheme';
 
 type EventsSubMode = 'events' | 'notes' | 'photos';
 
@@ -68,29 +70,32 @@ export function EventsPage({
   const monthElRefs = useRef<Record<string, HTMLElement | null>>({});
   const yearElRefs = useRef<Record<string, HTMLElement | null>>({});
   const manualScrollLockUntilRef = useRef<number>(0);
+  const isDark = useIsDarkTheme();
+  const t = createT(settings.language);
 
-  const featuredBanner = useMemo(() => {
-    const target =
-      settings.anniversaries.find((a) => a.id === settings.featuredBannerId) ??
-      settings.anniversaries[0];
-    if (!target) {
-      return {
-        isEmpty: true,
-        icon: '💕',
-        colorPreset: getAnniversaryColorPreset('peach'),
-        prefix: '点击添加纪念日',
-        days: 0,
-        suffix: '',
-        isToday: true,
-      };
-    }
-    return {
-      isEmpty: false,
-      icon: target.icon,
-      colorPreset: getAnniversaryColorPreset(target.color),
-      ...getAnniversaryBannerDisplay(target),
-    };
-  }, [settings]);
+  const featuredBanners = useMemo(() => {
+    const ids = Array.isArray(settings.featuredBannerIds)
+      ? settings.featuredBannerIds
+      : settings.featuredBannerId
+        ? [settings.featuredBannerId]
+        : settings.anniversaries[0]
+          ? [settings.anniversaries[0].id]
+          : [];
+
+    return ids
+      .slice(0, 3)
+      .map((id) => settings.anniversaries.find((a) => a.id === id))
+      .filter((a): a is NonNullable<typeof a> => Boolean(a))
+      .map((target) => ({
+        id: target.id,
+        icon: target.icon,
+        colorPreset: getAnniversaryColorPreset(target.color, isDark),
+        ...getAnniversaryBannerDisplay(target),
+      }));
+  }, [settings, isDark]);
+
+  // 仅在完全没有任何纪念日时显示快捷引导；若用户已有纪念日并主动选了「不显示」，则彻底隐藏顶部纪念日胶囊
+  const showEmptyAddBanner = settings.anniversaries.length === 0;
 
   const yearGroups = useMemo(() => groupEventsByYear(events), [events]);
 
@@ -192,63 +197,120 @@ export function EventsPage({
 
   return (
     <div className="min-h-dvh pb-32">
-      {/* 顶部栏：左上角纪念日同色胶囊 + （多手账本时）右上角展开式手账本快切下拉 */}
-      <header className="flex items-center justify-between gap-2 px-4 pb-2 pt-safe">
-        <div className="flex min-w-0 items-center gap-1.5">
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              aria-label="返回上一页"
-              className="cookie-btn-sm flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-full bg-[#FFFDF9] text-[#4B362A]"
-            >
-              <ArrowLeft className="h-4 w-4" strokeWidth={2.6} />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onOpenBannerManager}
-            aria-label="点击管理或切换顶部纪念日与倒数日"
-            style={{
-              backgroundColor: featuredBanner.colorPreset.bg,
-              borderColor: featuredBanner.colorPreset.border,
-              boxShadow: `0 2.5px 0 ${featuredBanner.colorPreset.shadow}`,
-            }}
-            className="inline-flex min-h-[34px] min-w-0 cursor-pointer items-center gap-1.5 rounded-full border-[1.7px] px-3 py-1 text-[11.5px] font-extrabold text-[#4B362A] transition active:translate-y-0.5"
-          >
-            <AnniversaryBadgeIcon icon={featuredBanner.icon} size={17} />
-            <span className="truncate">{featuredBanner.prefix}</span>
-            {!featuredBanner.isToday && (
-              <>
-                <span
-                  className="font-journal-num text-[14px] font-black"
-                  style={{ color: featuredBanner.colorPreset.text }}
-                >
-                  {featuredBanner.days}
-                </span>
-                <span className="shrink-0">{featuredBanner.suffix}</span>
-              </>
+      {/* 顶部栏：支持不显示纪念日，或同时展示 1~3 个纪念日胶囊 */}
+      <header className="space-y-2 px-4 pb-2 pt-safe">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="返回上一页"
+                className="cookie-btn-sm flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-full bg-[#FFFDF9] text-[#4B362A]"
+              >
+                <ArrowLeft className="h-4 w-4" strokeWidth={2.6} />
+              </button>
             )}
-          </button>
+
+            {featuredBanners.length === 1 ? (
+              <button
+                type="button"
+                onClick={onOpenBannerManager}
+                aria-label="点击管理或切换顶部纪念日与倒数日"
+                style={{
+                  backgroundColor: featuredBanners[0].colorPreset.bg,
+                  borderColor: featuredBanners[0].colorPreset.border,
+                  boxShadow: `0 2.5px 0 ${featuredBanners[0].colorPreset.shadow}`,
+                }}
+                className="inline-flex min-h-[34px] min-w-0 cursor-pointer items-center gap-1.5 rounded-full border-[1.7px] px-3 py-1 text-[11.5px] font-extrabold text-[#4B362A] transition active:translate-y-0.5"
+              >
+                <AnniversaryBadgeIcon icon={featuredBanners[0].icon} size={17} />
+                <span className="truncate">{featuredBanners[0].prefix}</span>
+                {!featuredBanners[0].isToday && (
+                  <>
+                    <span
+                      className="font-journal-num text-[14px] font-black"
+                      style={{ color: featuredBanners[0].colorPreset.text }}
+                    >
+                      {featuredBanners[0].days}
+                    </span>
+                    <span className="shrink-0">{featuredBanners[0].suffix}</span>
+                  </>
+                )}
+              </button>
+            ) : featuredBanners.length === 0 && showEmptyAddBanner ? (
+              <button
+                type="button"
+                onClick={onOpenBannerManager}
+                aria-label="点击添加纪念日"
+                style={{
+                  backgroundColor: getAnniversaryColorPreset('peach', isDark).bg,
+                  borderColor: getAnniversaryColorPreset('peach', isDark).border,
+                  boxShadow: `0 2.5px 0 ${getAnniversaryColorPreset('peach', isDark).shadow}`,
+                }}
+                className="inline-flex min-h-[34px] min-w-0 cursor-pointer items-center gap-1.5 rounded-full border-[1.7px] px-3 py-1 text-[11.5px] font-extrabold text-[#4B362A] transition active:translate-y-0.5"
+              >
+                <AnniversaryBadgeIcon icon="💕" size={17} />
+                <span className="truncate">{t('addAnniversaryBanner')}</span>
+              </button>
+            ) : (
+              <span className="truncate text-[17px] font-black tracking-tight text-[#4B362A]">
+                {activeJournal.name}
+              </span>
+            )}
+          </div>
+
+          <JournalSwitcherPill
+            journals={settings.journals}
+            activeJournal={activeJournal}
+            journalEventCounts={journalEventCounts}
+            onSwitchJournal={onSwitchJournal}
+            onManageJournals={onSwitchToProfile}
+          />
         </div>
 
-        <JournalSwitcherPill
-          journals={settings.journals}
-          activeJournal={activeJournal}
-          journalEventCounts={journalEventCounts}
-          onSwitchJournal={onSwitchJournal}
-          onManageJournals={onSwitchToProfile}
-        />
+        {/* 同时展示 2~3 个纪念日/倒数日时整齐排布 */}
+        {featuredBanners.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {featuredBanners.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={onOpenBannerManager}
+                style={{
+                  backgroundColor: b.colorPreset.bg,
+                  borderColor: b.colorPreset.border,
+                  boxShadow: `0 2px 0 ${b.colorPreset.shadow}`,
+                }}
+                className="inline-flex min-h-[30px] max-w-full cursor-pointer items-center gap-1 rounded-full border-[1.5px] px-2.5 py-0.5 text-[11px] font-extrabold text-[#4B362A] transition active:translate-y-0.5"
+              >
+                <AnniversaryBadgeIcon icon={b.icon} size={14} />
+                <span className="truncate">{b.prefix}</span>
+                {!b.isToday && (
+                  <>
+                    <span
+                      className="font-journal-num text-[13px] font-black"
+                      style={{ color: b.colorPreset.text }}
+                    >
+                      {b.days}
+                    </span>
+                    <span className="shrink-0">{b.suffix}</span>
+                  </>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
-      {/* 顶部分段轻切换：事件 | 随笔 | 照片墙（不抢占底部导航栏，顺手切换） */}
+      {/* 顶部分段轻切换：事件 | 随笔 | 照片墙 */}
       <div className="px-4 pb-2 pt-0.5">
         <div className="inline-grid w-full grid-cols-3 gap-1 rounded-[16px] border-[1.6px] border-[#DFCAB4] bg-[#FAF2E5] p-1">
           {(
             [
-              ['events', '事件'],
-              ['notes', '随笔'],
-              ['photos', '照片墙'],
+              ['events', t('segEvents')],
+              ['notes', t('segNotes')],
+              ['photos', t('segPhotos')],
             ] as const
           ).map(([key, label]) => {
             const active = subMode === key;

@@ -16,9 +16,11 @@ import {
 } from '../components/CuteIcons';
 import { JournalBookCoverThumb } from '../components/JournalBookCoverThumb';
 import { JournalBookModal } from '../components/JournalBookModal';
+import { createT } from '../i18n';
 import { getJournalCoverPreset } from '../storage/db';
 import type { AppSettings, JournalBook } from '../types/models';
 import { getAnniversaryBannerDisplay } from '../utils/dateUtils';
+import { useIsDarkTheme } from '../utils/useIsDarkTheme';
 
 interface ProfilePageProps {
   settings: AppSettings;
@@ -51,6 +53,8 @@ export function ProfilePage({
     | { mode: 'edit'; book: JournalBook }
     | null
   >(null);
+  const isDark = useIsDarkTheme();
+  const t = createT(settings.language);
 
   const featuredItem =
     settings.anniversaries.find((a) => a.id === settings.featuredBannerId) ??
@@ -82,7 +86,7 @@ export function ProfilePage({
     <div className="min-h-dvh pb-28">
       <header className="px-4 pb-3 pt-safe">
         <h1 className="text-[19px] font-black tracking-tight text-[#4B362A]">
-          我的
+          {t('profileTitle')}
         </h1>
         <CuteWaveUnderline color="#FF9A8B" className="mt-0.5 h-[6px] w-10" />
       </header>
@@ -142,25 +146,25 @@ export function ProfilePage({
               <div className="font-journal-num text-[18px] font-black text-[#4B362A]">
                 {eventsCount}
               </div>
-              <div className="mt-0.5 text-[11px] font-bold text-[#8A7060]">篇手账</div>
+              <div className="mt-0.5 text-[11px] font-bold text-[#8A7060]">{t('statEvents')}</div>
             </div>
             <div className="rounded-[15px] border-[1.5px] border-[#E8CE96] bg-[#FFF4D6] py-2.5 text-center shadow-[0_2px_0_#EFE0B8]">
               <div className="font-journal-num text-[18px] font-black text-[#4B362A]">
                 {plansCount}
               </div>
-              <div className="mt-0.5 text-[11px] font-bold text-[#8A6142]">份计划</div>
+              <div className="mt-0.5 text-[11px] font-bold text-[#8A6142]">{t('statPlans')}</div>
             </div>
             <div className="rounded-[15px] border-[1.5px] border-[#F0C1B8] bg-[#FDECE8] py-2.5 text-center shadow-[0_2px_0_#F5D5CE]">
               <div className="font-journal-num text-[18px] font-black text-[#E26255]">
                 {settings.anniversaries.length}
               </div>
-              <div className="mt-0.5 text-[11px] font-bold text-[#A5584E]">个纪念日</div>
+              <div className="mt-0.5 text-[11px] font-bold text-[#A5584E]">{t('statAnniversaries')}</div>
             </div>
           </div>
 
           <div className="mb-2.5 mt-4 flex items-center gap-2">
             <span className="text-[12px] font-extrabold text-[#6B5345]">
-              切换手账本 · {settings.journals.length}
+              {t('switchJournal')} · {settings.journals.length}
             </span>
             <WavyRule color="#E4D2BE" className="h-[8px] flex-1" />
           </div>
@@ -168,7 +172,7 @@ export function ProfilePage({
           <div className="grid grid-cols-2 gap-2.5">
             {settings.journals.map((book) => {
               const isActive = book.id === activeJournal.id;
-              const cover = getJournalCoverPreset(book.coverColor);
+              const cover = getJournalCoverPreset(book.coverColor, isDark);
               const count = journalEventCounts[book.id] ?? 0;
 
               return (
@@ -241,7 +245,7 @@ export function ProfilePage({
               className="flex min-h-[62px] cursor-pointer items-center justify-center gap-1.5 rounded-[16px] border-[1.7px] border-dashed border-[#CDB7A0] bg-[#FAF4E8]/80 px-3 py-2.5 text-[12.5px] font-extrabold text-[#6B5345] transition hover:border-[#5A4032] hover:bg-[#FFF9EC]"
             >
               <Plus className="h-4 w-4 text-[#E26255]" strokeWidth={2.6} />
-              <span>添加手账本</span>
+              <span>{t('addJournal')}</span>
             </button>
           </div>
         </ScrapbookCard>
@@ -258,7 +262,7 @@ export function ProfilePage({
                 <Cloud className="h-4.5 w-4.5 text-[#2B5B80]" />
               </span>
               <span className="text-[14.5px] font-black text-[#4B362A]">
-                账号与双人空间
+                {t('accountSpace')}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -284,7 +288,7 @@ export function ProfilePage({
                 <Settings className="h-4.5 w-4.5 text-[#5A4032]" />
               </span>
               <span className="text-[14.5px] font-black text-[#4B362A]">
-                设置
+                {t('settings')}
               </span>
             </div>
             <ChevronRight className="h-4.5 w-4.5 text-[#8A7060]" />

@@ -203,8 +203,9 @@ export function ScrapbookCard({
   );
 }
 
-/** 封面图底部奶油波浪花边剪裁条（底部加厚 2px 并启用独立合成层，彻底杜绝悬停缩放亚像素黑线闪烁） */
-export function PhotoWaveBottom({ fill = '#FFFDF9' }: { fill?: string }) {
+/** 封面图底部奶油波浪花边剪裁条（底部加厚 2px 并启用独立合成层，自动适配浅色/深色主题，杜绝亚像素黑线） */
+export function PhotoWaveBottom({ fill }: { fill?: string }) {
+  const resolvedFill = !fill || fill === '#FFFDF9' ? 'var(--bg-card)' : fill;
   return (
     <svg
       aria-hidden="true"
@@ -215,11 +216,11 @@ export function PhotoWaveBottom({ fill = '#FFFDF9' }: { fill?: string }) {
     >
       <path
         d="M0 7 Q 10 1, 20 7 T 40 7 T 60 7 T 80 7 T 100 7 T 120 7 T 140 7 T 160 7 T 180 7 T 200 7 T 220 7 T 240 7 T 260 7 T 280 7 T 300 7 T 320 7 T 340 7 T 360 7 L 360 14 L 0 14 Z"
-        fill={fill}
+        fill={resolvedFill}
       />
       <path
         d="M0 7 Q 10 1, 20 7 T 40 7 T 60 7 T 80 7 T 100 7 T 120 7 T 140 7 T 160 7 T 180 7 T 200 7 T 220 7 T 240 7 T 260 7 T 280 7 T 300 7 T 320 7 T 340 7 T 360 7"
-        stroke="#D8C0A8"
+        stroke="var(--frame-caramel)"
         strokeWidth="1.5"
         fill="none"
         vectorEffect="non-scaling-stroke"

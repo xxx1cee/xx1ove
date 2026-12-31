@@ -5,7 +5,14 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export type StickerStyle = 'washi' | 'minimal' | 'none';
 export type FontFamilyMode = 'system' | 'rounded' | 'serif';
 export type FontScaleMode = 'sm' | 'md' | 'lg';
-export type AppLanguage = 'zh-CN';
+export type AppLanguage = 'zh-CN' | 'zh-TW' | 'en';
+
+export interface CloudSyncConfig {
+  serverUrl: string;
+  token?: string;
+  deviceId?: string;
+  lastSyncAt?: number;
+}
 
 export interface LocalAccountProfile {
   id: string;
@@ -13,6 +20,7 @@ export interface LocalAccountProfile {
   identifier: string; // 邮箱或自定义账号标识
   inviteCode: string; // 本机专属邀请码
   loggedInAt: number;
+  cloudBacked?: boolean;
 }
 
 export interface PartnerInvite {
@@ -34,6 +42,7 @@ export interface AccountSpaceState {
   account?: LocalAccountProfile | null;
   partner?: PartnerBinding | null;
   pendingInvite?: PartnerInvite | null;
+  cloudSync?: CloudSyncConfig | null;
 }
 
 export type ExpectationStatus = 'exceeded' | 'met' | 'regret';
@@ -200,7 +209,8 @@ export interface AppSettings {
   id: 'main';
   loveStartDate: string; // YYYY-MM-DD
   coupleTitle: string; // 兼容字段，与当前手账本名称保持同步
-  featuredBannerId?: string; // 首页顶部展示哪一条纪念日/倒数日
+  featuredBannerId?: string; // 兼容字段，与 featuredBannerIds[0] 同步
+  featuredBannerIds?: string[]; // 首页顶部展示的纪念日 ID 列表（0 个 = 不显示，最多 3 个）
   anniversaries: AnniversaryItem[];
   journals: JournalBook[];
   activeJournalId: string;

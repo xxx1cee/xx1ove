@@ -29,9 +29,11 @@ import { ImeSafeInput, ImeSafeTextarea } from '../components/ImeSafeField';
 import { LettersView } from '../components/LettersView';
 import { PhotoLightbox } from '../components/PhotoLightbox';
 import { StarRating } from '../components/StarRating';
+import { createT } from '../i18n';
 import { cleanupOrphanMedia, createId } from '../storage/db';
 import { saveImageBlob } from '../storage/mediaService';
 import type {
+  AppLanguage,
   ExpectationStatus,
   LoveLetter,
   LovePlan,
@@ -39,6 +41,7 @@ import type {
 } from '../types/models';
 import { formatDateRange, getTodayStr, normalizeDateRange } from '../utils/dateUtils';
 import { EXPECTATION_LABELS, getPlanStats } from '../utils/planToEvent';
+import { useIsDarkTheme } from '../utils/useIsDarkTheme';
 
 type PlansSubMode = 'plans' | 'letters';
 
@@ -46,6 +49,7 @@ interface PlansPageProps {
   plans: LovePlan[];
   letters: LoveLetter[];
   activeJournalId: string;
+  language?: AppLanguage;
   focusPlanId?: string | null;
   onConsumeFocusPlanId?: () => void;
   onSavePlan: (plan: LovePlan) => Promise<void>;
@@ -82,12 +86,14 @@ const EXPECTATION_OPTIONS: Array<{
   },
 ];
 
-const MEMO_HEADER_TINTS = ['#FFF6E4', '#FFF1EE', '#EEF6FD'];
+const MEMO_HEADER_TINTS_LIGHT = ['#FFF6E4', '#FFF1EE', '#EEF6FD'];
+const MEMO_HEADER_TINTS_DARK = ['#352C23', '#382624', '#222D38'];
 
 export function PlansPage({
   plans,
   letters,
   activeJournalId,
+  language,
   focusPlanId,
   onConsumeFocusPlanId,
   onSavePlan,
@@ -121,6 +127,10 @@ export function PlansPage({
   const [editPlanLocation, setEditPlanLocation] = useState('');
   const [editPlanDesc, setEditPlanDesc] = useState('');
   const [confirmUnsavedEditPlan, setConfirmUnsavedEditPlan] = useState(false);
+
+  const isDark = useIsDarkTheme();
+  const t = createT(language);
+  const memoHeaderTints = isDark ? MEMO_HEADER_TINTS_DARK : MEMO_HEADER_TINTS_LIGHT;
 
   const planRefs = useRef<Record<string, HTMLElement | null>>({});
 
@@ -341,7 +351,7 @@ export function PlansPage({
             <div className="flex items-baseline gap-2.5">
               <div>
                 <h1 className="text-[19px] font-black tracking-tight text-[#4B362A]">
-                  {subMode === 'plans' ? '约定与计划' : '时光信箱'}
+                  {subMode === 'plans' ? t('planTitle') : t('letterTitle')}
                 </h1>
                 <CuteWaveUnderline
                   color={subMode === 'plans' ? '#FFD86B' : '#FF9A8B'}
@@ -620,7 +630,7 @@ export function PlansPage({
               .map((i) => i.photoMediaId)
               .filter((id): id is string => Boolean(id));
             const tapeVariant = WASHI_TRIO[idx % WASHI_TRIO.length];
-            const headerTint = MEMO_HEADER_TINTS[idx % MEMO_HEADER_TINTS.length];
+            const headerTint = memoHeaderTints[idx % memoHeaderTints.length];
 
             return (
               <div key={plan.id} className="relative pt-1">
@@ -745,8 +755,10 @@ export function PlansPage({
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                           <span
-                            className={`flex h-7 w-7 items-center justify-center rounded-full border-[1.5px] border-[#C9AE93] bg-[#FFFDF9] text-[#5A4032] transition-transform duration-200 ${
-                              isExpanded ? 'rotate-180 border-[#5A4032] bg-[#FFE38D]' : ''
+                            className={`flex h-7 w-7 items-center justify-center rounded-full border-[1.5px] transition-transform duration-200 ${
+                              isExpanded
+                                ? 'rotate-180 border-[#5A4032] bg-[#FFE38D] text-[#33231A]'
+                                : 'border-[#C9AE93] bg-[#FFFDF9] text-[#5A4032]'
                             }`}
                           >
                             <ChevronDown className="h-4 w-4" strokeWidth={2.5} />

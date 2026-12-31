@@ -15,6 +15,7 @@ import {
 } from '../storage/db';
 import type { AnniversaryColorKey, LoveLetter } from '../types/models';
 import { diffDays, getTodayStr } from '../utils/dateUtils';
+import { useIsDarkTheme } from '../utils/useIsDarkTheme';
 import { CookieColorPicker } from './CookieColorPicker';
 import { CookieDatePicker } from './CookieDatePicker';
 import {
@@ -185,7 +186,8 @@ export function LettersView({
     setReadingLetterId(letter.id);
   };
 
-  const selectedEnvPreset = getAnniversaryColorPreset(envelopeColor);
+  const isDark = useIsDarkTheme();
+  const selectedEnvPreset = getAnniversaryColorPreset(envelopeColor, isDark);
 
   return (
     <div className="space-y-4">
@@ -212,7 +214,7 @@ export function LettersView({
       ) : (
         <div className="space-y-4">
           {letters.map((letter, idx) => {
-            const preset = getAnniversaryColorPreset(letter.envelopeColor ?? 'peach');
+            const preset = getAnniversaryColorPreset(letter.envelopeColor ?? 'peach', isDark);
             const isLocked = Boolean(letter.unlockDate && letter.unlockDate > todayStr);
             const waitDays =
               isLocked && letter.unlockDate

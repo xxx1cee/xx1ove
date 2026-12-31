@@ -1,23 +1,40 @@
 import {
   ArrowLeft,
   Check,
+  ChevronDown,
+  Cloud,
   Copy,
   Heart,
+  Mail,
+  RefreshCw,
   Send,
   Trash2,
   UserCheck,
-  UserPlus,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrapbookCard } from '../components/CuteIcons';
-import { createId, settingsRepo } from '../storage/db';
+import { createT } from '../i18n';
+import {
+  cancelPartnerInviteCloud,
+  checkSyncHealth,
+  DEFAULT_CLOUD_SYNC_URL,
+  fetchCloudOverview,
+  invitePartnerCloud,
+  loginWithEmail,
+  registerWithEmail,
+  respondPartnerInviteCloud,
+  runCoupleRelaySync,
+  sendEmailCode,
+  unbindPartnerCloud,
+  type CloudOverviewResponse,
+} from '../storage/cloudSyncService';
+import { settingsRepo } from '../storage/db';
 import type {
   AccountSpaceState,
   AppSettings,
-  LocalAccountProfile,
+  PartnerInvite,
 } from '../types/models';
-import { generateInviteCode } from '../utils/passcode';
 
 interface AccountSpacePageProps {
   settings: AppSettings;
@@ -30,52 +47,177 @@ function formatDateYmd(ts: number): string {
 }
 
 export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
+  const t = createT(settings.language);
   const space: AccountSpaceState = settings.accountSpace ?? {
     account: null,
     partner: null,
     pendingInvite: null,
+    cloudSync: null,
   };
   const account = space.account ?? null;
   const partner = space.partner ?? null;
-  const pendingInvite = space.pendingInvite ?? null;
+  const token = space.cloudSync?.token;
 
-  const [nickname, setNickname] = useState(account?.nickname ?? '');
-  const [identifier, setIdentifier] = useState(account?.identifier ?? '');
-  const [editingName, setEditingName] = useState(false);
+  const [serverUrl, setServerUrl] = useState(
+    space.cloudSync?.serverUrl || DEFAULT_CLOUD_SYNC_URL,
+  );
+  const [serverExpanded, setServerExpanded] = useState(false);
+  const [serverHealth, setServerHealth] = useState<'unknown' | 'online' | 'offline'>('unknown');
 
-  const [inviteTargetName, setInviteTargetName] = useState('');
+  // 邮箱 + 验证码 + 密码 注册 / 登录状态
+  const [authTab, setAuthTab] = useState<'register' | 'login'>('register');
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [nickname, setNickname] = useState('');
+  const [devCodeHint, setDevCodeHint] = useState('');
+  const [countdown, setCountdown] = useState(0);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
+
+  // 双人空间邀请与中转同步状态
+  const [incomingInvites, setIncomingInvites] = useState<PartnerInvite[]>([]);
+  const [outgoingInvite, setOutgoingInvite] = useState<PartnerInvite | null>(
+    space.pendingInvite?.direction === 'outgoing' ? space.pendingInvite : null,
+  );
+  const [coupleId, setCoupleId] = useState<string | null>(null);
+  const [pendingMediaCount, setPendingMediaCount] = useState(0);
   const [inviteTargetCode, setInviteTargetCode] = useState('');
-  const [inviteMode, setInviteMode] = useState<'send' | 'receive'>('send');
+  const [syncBusy, setSyncBusy] = useState(false);
   const [confirmUnbindOpen, setConfirmUnbindOpen] = useState(false);
   const [toast, setToast] = useState('');
 
   const showToast = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast(''), 2600);
+    window.setTimeout(() => setToast(''), 3200);
   };
 
-  const saveSpace = async (next: AccountSpaceState) => {
-    await settingsRepo.save({ accountSpace: next });
-  };
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const timer = window.setTimeout(() => setCountdown((c) => c - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [countdown]);
 
-  const handleLoginAccount = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanNick = nickname.trim();
-    const cleanId = identifier.trim();
-    if (!cleanNick || !cleanId) return;
-    const profile: LocalAccountProfile = {
-      id: account?.id ?? createId('usr'),
-      nickname: cleanNick,
-      identifier: cleanId,
-      inviteCode: account?.inviteCode ?? generateInviteCode(),
-      loggedInAt: Date.now(),
-    };
-    await saveSpace({
-      ...space,
-      account: profile,
+  const applyCloudOverview = async (
+    res: CloudOverviewResponse,
+    nextToken?: string,
+  ) => {
+    const effectiveToken = nextToken ?? res.token ?? token;
+    setIncomingInvites(res.incomingInvites ?? []);
+    setOutgoingInvite(res.outgoingInvite ?? null);
+    setCoupleId(res.user.coupleId ?? null);
+    setPendingMediaCount(res.pendingMediaCount ?? 0);
+
+    await settingsRepo.save({
+      accountSpace: {
+        account: {
+          id: res.user.id,
+          nickname: res.user.nickname,
+          identifier: res.user.email,
+          inviteCode: res.user.inviteCode,
+          loggedInAt: space.account?.loggedInAt ?? Date.now(),
+          cloudBacked: true,
+        },
+        partner: res.partner
+          ? {
+              id: res.partner.id,
+              nickname: res.partner.nickname,
+              code: res.partner.code,
+              boundAt: space.partner?.boundAt ?? Date.now(),
+            }
+          : null,
+        pendingInvite: res.incomingInvites[0] ?? res.outgoingInvite ?? null,
+        cloudSync: {
+          serverUrl: serverUrl.trim() || DEFAULT_CLOUD_SYNC_URL,
+          token: effectiveToken,
+          lastSyncAt: space.cloudSync?.lastSyncAt,
+        },
+      },
     });
-    setEditingName(false);
-    showToast('账号已登录');
+  };
+
+  const refreshCloudStatus = async (silent = false) => {
+    try {
+      await checkSyncHealth(serverUrl);
+      setServerHealth('online');
+      if (token) {
+        const overview = await fetchCloudOverview(serverUrl, token);
+        await applyCloudOverview(overview, token);
+        if (!silent) showToast('状态已更新');
+      } else if (!silent) {
+        showToast('中转服务已连通');
+      }
+    } catch (err) {
+      setServerHealth('offline');
+      if (!silent) {
+        showToast(err instanceof Error ? err.message : '连接失败');
+      }
+    }
+  };
+
+  useEffect(() => {
+    void refreshCloudStatus(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSendCode = async () => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setAuthError('请输入有效邮箱');
+      return;
+    }
+    setAuthBusy(true);
+    setAuthError('');
+    setDevCodeHint('');
+    try {
+      const res = await sendEmailCode(serverUrl, cleanEmail);
+      setServerHealth('online');
+      setCountdown(45);
+      if (res.devCode) {
+        setDevCodeHint(res.devCode);
+        showToast(`测试验证码：${res.devCode}`);
+      } else {
+        showToast('验证码已发送到邮箱');
+      }
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : '发送验证码失败');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      if (authTab === 'register') {
+        const res = await registerWithEmail(serverUrl, {
+          email: email.trim().toLowerCase(),
+          code: code.trim(),
+          password: password.trim(),
+          nickname: nickname.trim() || email.trim().split('@')[0],
+        });
+        await applyCloudOverview(res, res.token);
+        setPassword('');
+        setCode('');
+        setDevCodeHint('');
+        showToast('注册并登录成功');
+      } else {
+        const res = await loginWithEmail(serverUrl, {
+          email: email.trim().toLowerCase(),
+          password: password.trim(),
+        });
+        await applyCloudOverview(res, res.token);
+        setPassword('');
+        showToast('登录成功');
+      }
+      setServerHealth('online');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : '操作失败');
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const handleCopyInviteCode = async () => {
@@ -88,61 +230,92 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
     }
   };
 
-  const handleSendOrReceiveInvite = async (e: React.FormEvent) => {
+  const handleSendPartnerInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (partner) return;
-    const cleanName = inviteTargetName.trim();
-    const cleanCode = inviteTargetCode.trim().toUpperCase();
-    if (!cleanName || !cleanCode) return;
-
-    await saveSpace({
-      ...space,
-      pendingInvite: {
-        id: createId('inv'),
-        direction: inviteMode === 'send' ? 'outgoing' : 'incoming',
-        targetNickname: cleanName,
-        targetCode: cleanCode,
-        createdAt: Date.now(),
-      },
-    });
-    setInviteTargetName('');
-    setInviteTargetCode('');
-    showToast(inviteMode === 'send' ? '已发出邀请，等待对方同意' : '收到伴侣邀请');
+    if (!token || !inviteTargetCode.trim()) return;
+    setSyncBusy(true);
+    try {
+      const res = await invitePartnerCloud(serverUrl, token, inviteTargetCode.trim());
+      await applyCloudOverview(res, token);
+      setInviteTargetCode('');
+      showToast('邀请已发送，等待对方同意');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '邀请失败');
+    } finally {
+      setSyncBusy(false);
+    }
   };
 
-  const handleApproveInvite = async () => {
-    if (!pendingInvite || partner) return;
-    await saveSpace({
-      ...space,
-      partner: {
-        id: createId('ptn'),
-        nickname: pendingInvite.targetNickname,
-        code: pendingInvite.targetCode,
-        boundAt: Date.now(),
-      },
-      pendingInvite: null,
-    });
-    showToast(`已与「${pendingInvite.targetNickname}」绑定双人空间`);
+  const handleRespondInvite = async (inviteId: string, accept: boolean) => {
+    if (!token) return;
+    setSyncBusy(true);
+    try {
+      const res = await respondPartnerInviteCloud(serverUrl, token, inviteId, accept);
+      await applyCloudOverview(res, token);
+      showToast(accept ? '已同意并绑定双人空间' : '已拒绝邀请');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '处理失败');
+    } finally {
+      setSyncBusy(false);
+    }
   };
 
-  const handleCancelOrRejectInvite = async () => {
-    if (!pendingInvite) return;
-    const wasIncoming = pendingInvite.direction === 'incoming';
-    await saveSpace({
-      ...space,
-      pendingInvite: null,
-    });
-    showToast(wasIncoming ? '已拒绝邀请' : '已撤回邀请');
+  const handleCancelInvite = async (inviteId: string) => {
+    if (!token) return;
+    setSyncBusy(true);
+    try {
+      const res = await cancelPartnerInviteCloud(serverUrl, token, inviteId);
+      await applyCloudOverview(res, token);
+      showToast('已撤回邀请');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '撤回失败');
+    } finally {
+      setSyncBusy(false);
+    }
   };
 
   const handleConfirmUnbind = async () => {
     setConfirmUnbindOpen(false);
-    await saveSpace({
-      ...space,
-      partner: null,
-      pendingInvite: null,
-    });
-    showToast('已解除伴侣绑定');
+    if (!token) return;
+    setSyncBusy(true);
+    try {
+      const res = await unbindPartnerCloud(serverUrl, token);
+      await applyCloudOverview(res, token);
+      showToast('已解除伴侣关系');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '解除失败');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleRunRelaySync = async () => {
+    if (!token || !account || !coupleId) {
+      await refreshCloudStatus(false);
+      return;
+    }
+    setSyncBusy(true);
+    try {
+      const res = await runCoupleRelaySync(serverUrl, token, coupleId, account.id);
+      await settingsRepo.save({
+        accountSpace: {
+          ...space,
+          cloudSync: {
+            serverUrl: serverUrl.trim() || DEFAULT_CLOUD_SYNC_URL,
+            token,
+            lastSyncAt: Date.now(),
+          },
+        },
+      });
+      await refreshCloudStatus(true);
+      showToast(
+        `同步完成：推送 ${res.pushedOps} 条 / ${res.sentMedia} 图，拉取 ${res.pulledOps} 条 / ${res.receivedMedia} 图`,
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '同步失败');
+    } finally {
+      setSyncBusy(false);
+    }
   };
 
   return (
@@ -157,9 +330,16 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
           <ArrowLeft className="h-4.5 w-4.5" strokeWidth={2.6} />
         </button>
         <h1 className="text-[15.5px] font-black text-[#4B362A]">
-          账号与双人空间
+          {t('accountSpace')}
         </h1>
-        <span className="h-9 w-9" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={() => void refreshCloudStatus(false)}
+          aria-label="刷新云端状态"
+          className="cookie-btn-sm flex h-9 w-9 items-center justify-center rounded-full bg-[#FFFDF9] text-[#4B362A]"
+        >
+          <RefreshCw className={`h-4 w-4 ${syncBusy ? 'animate-spin' : ''}`} />
+        </button>
       </header>
 
       <div className="space-y-4 px-4 pt-4">
@@ -169,7 +349,7 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
           </div>
         )}
 
-        {/* 1. 我的账号 */}
+        {/* 1. 我的账号（真实 Cloudflare Workers + D1 邮箱验证码注册登录） */}
         <ScrapbookCard
           variant="stitch"
           tape="sky"
@@ -177,9 +357,31 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
           tapePosition="top-right"
           innerClassName="p-4"
         >
-          <h2 className="text-[14px] font-black text-[#4B362A]">我的账号</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-[14px] font-black text-[#4B362A]">
+              {t('myAccount')}
+            </h2>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold ${
+                serverHealth === 'online'
+                  ? 'bg-[#DFF3E2] text-[#2F6638]'
+                  : serverHealth === 'offline'
+                    ? 'bg-[#FDECE8] text-[#B84A3E]'
+                    : 'bg-[#FAF1E4] text-[#8A7060]'
+              }`}
+            >
+              <Cloud className="h-3 w-3" />
+              <span>
+                {serverHealth === 'online'
+                  ? '中转在线'
+                  : serverHealth === 'offline'
+                    ? '未连中转'
+                    : '检测中'}
+              </span>
+            </span>
+          </div>
 
-          {account && !editingName ? (
+          {account && token ? (
             <div className="mt-3 space-y-3">
               <div className="flex items-center gap-3">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[16px] border-[1.8px] border-[#5A4032] bg-[#FFE38D] text-[18px] font-black text-[#4B362A]">
@@ -193,17 +395,6 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
                     {account.identifier}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNickname(account.nickname);
-                    setIdentifier(account.identifier);
-                    setEditingName(true);
-                  }}
-                  className="cookie-btn-soft rounded-full bg-[#FFFDF9] px-3 py-1 text-[11.5px] font-extrabold text-[#4B362A]"
-                >
-                  编辑
-                </button>
               </div>
 
               <div className="flex items-center justify-between rounded-[14px] border border-[#E5D3BE] bg-[#FFF9EC] px-3.5 py-2.5">
@@ -226,47 +417,130 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
               </div>
             </div>
           ) : (
-            <form onSubmit={handleLoginAccount} className="mt-3 space-y-2.5">
-              <input
-                type="text"
-                required
-                maxLength={16}
-                value={nickname}
-                onChange={(e) => setNickname(e.target.value)}
-                placeholder="昵称"
-                className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13.5px] font-bold"
-              />
-              <input
-                type="text"
-                required
-                maxLength={40}
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="邮箱或自定义账号"
-                className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13.5px] font-bold"
-              />
-              <div className="flex gap-2 pt-0.5">
-                {editingName && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingName(false)}
-                    className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2 text-[12.5px] font-extrabold text-[#6B5345]"
-                  >
-                    取消
-                  </button>
-                )}
+            <div className="mt-3 space-y-3">
+              <div className="grid grid-cols-2 gap-1.5 rounded-[14px] border border-[#DFCAB4] bg-[#FAF2E5] p-1">
                 <button
-                  type="submit"
-                  className="cookie-btn-sm flex-1 rounded-full bg-[#FFA495] py-2 text-[13px] font-extrabold text-[#4B362A]"
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('register');
+                    setAuthError('');
+                  }}
+                  className={`cursor-pointer rounded-[10px] py-1.5 text-[12.5px] font-extrabold transition ${
+                    authTab === 'register'
+                      ? 'bg-[#FFFDF9] text-[#4B362A] shadow-sm'
+                      : 'text-[#8A7060]'
+                  }`}
                 >
-                  {account ? '保存账号' : '登录账号'}
+                  邮箱注册
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('login');
+                    setAuthError('');
+                  }}
+                  className={`cursor-pointer rounded-[10px] py-1.5 text-[12.5px] font-extrabold transition ${
+                    authTab === 'login'
+                      ? 'bg-[#FFFDF9] text-[#4B362A] shadow-sm'
+                      : 'text-[#8A7060]'
+                  }`}
+                >
+                  密码登录
                 </button>
               </div>
-            </form>
+
+              <form onSubmit={handleAuthSubmit} className="space-y-2.5">
+                {authTab === 'register' && (
+                  <input
+                    type="text"
+                    maxLength={16}
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    placeholder="昵称"
+                    className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
+                  />
+                )}
+
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="邮箱地址"
+                  className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
+                />
+
+                {authTab === 'register' && (
+                  <div className="space-y-1.5">
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        required
+                        maxLength={6}
+                        value={code}
+                        onChange={(e) => setCode(e.target.value)}
+                        placeholder="6 位邮箱验证码"
+                        className="cookie-input min-w-0 flex-1 rounded-[13px] px-3.5 py-2 font-journal-num text-[13px] font-bold tracking-widest"
+                      />
+                      <button
+                        type="button"
+                        disabled={authBusy || countdown > 0}
+                        onClick={handleSendCode}
+                        className="cookie-btn-sm inline-flex shrink-0 items-center gap-1 rounded-[13px] bg-[#FFE38D] px-3 py-2 text-[12px] font-extrabold text-[#4B362A] disabled:opacity-55"
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        <span>{countdown > 0 ? `${countdown}s` : '获取验证码'}</span>
+                      </button>
+                    </div>
+                    {devCodeHint && (
+                      <div className="flex items-center justify-between rounded-[11px] bg-[#FFF4C9] px-3 py-1.5 text-[11.5px] font-bold text-[#7A5413]">
+                        <span>当前试跑验证码：{devCodeHint}</span>
+                        <button
+                          type="button"
+                          onClick={() => setCode(devCodeHint)}
+                          className="cursor-pointer underline"
+                        >
+                          填入
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="登录密码，至少 6 位"
+                  className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
+                />
+
+                {authError && (
+                  <div className="text-[12px] font-extrabold text-[#C84A3E]">
+                    {authError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="cookie-btn-sm w-full rounded-full bg-[#FFA495] py-2.5 text-[13px] font-extrabold text-[#4B362A] disabled:opacity-60"
+                >
+                  {authBusy
+                    ? '请稍候...'
+                    : authTab === 'register'
+                      ? '完成注册并登录'
+                      : '登录'}
+                </button>
+              </form>
+            </div>
           )}
         </ScrapbookCard>
 
-        {/* 2. 双人空间（仅允许绑定 1 位伴侣，邀请需同意，解除需确认） */}
+        {/* 2. 双人空间（严格 0/1 唯一伴侣 + 邀请需同意 + 照片签收即焚同步） */}
         <ScrapbookCard
           variant="scallop"
           tape="peach"
@@ -275,15 +549,17 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
           innerClassName="p-4"
         >
           <div className="flex items-center justify-between">
-            <h2 className="text-[14px] font-black text-[#4B362A]">双人空间</h2>
+            <h2 className="text-[14px] font-black text-[#4B362A]">
+              {t('coupleSpace')}
+            </h2>
             <span className="rounded-full bg-[#FFF4D6] px-2.5 py-0.5 font-journal-num text-[11px] font-extrabold text-[#7A5413]">
               {partner ? '1 / 1' : '0 / 1'}
             </span>
           </div>
 
-          {!account ? (
+          {!account || !token ? (
             <div className="mt-3 rounded-[14px] border border-dashed border-[#DFCAB4] bg-[#FFF9EC] px-3.5 py-4 text-center text-[12.5px] font-bold text-[#8A7060]">
-              请先登录上方账号
+              登录账号后可邀请唯一伴侣开启双机同步
             </div>
           ) : partner ? (
             <div className="mt-3 space-y-3">
@@ -309,6 +585,23 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
 
               <button
                 type="button"
+                disabled={syncBusy}
+                onClick={handleRunRelaySync}
+                className="cookie-btn flex w-full items-center justify-center gap-1.5 rounded-full bg-[#FFE38D] py-2.5 text-[13px] font-extrabold text-[#4B362A] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-4 w-4 ${syncBusy ? 'animate-spin' : ''}`} />
+                <span>
+                  {syncBusy
+                    ? '正在双向同步...'
+                    : pendingMediaCount > 0
+                      ? `${t('syncNow')} · 待收 ${pendingMediaCount} 张图`
+                      : t('syncNow')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={syncBusy}
                 onClick={() => setConfirmUnbindOpen(true)}
                 className="cookie-btn-soft flex w-full items-center justify-center gap-1.5 rounded-full bg-[#FDECE8] py-2 text-[12.5px] font-extrabold text-[#B84A3E]"
               >
@@ -316,108 +609,139 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
                 <span>删除伴侣</span>
               </button>
             </div>
-          ) : pendingInvite ? (
-            <div className="mt-3 space-y-3 rounded-[16px] border-[1.6px] border-[#E4BA4E] bg-[#FFF4CC] p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[13.5px] font-black text-[#4B362A]">
-                    {pendingInvite.direction === 'outgoing'
-                      ? `已邀请 ${pendingInvite.targetNickname}`
-                      : `${pendingInvite.targetNickname} 邀请你加入双人空间`}
-                  </div>
-                  <div className="mt-0.5 font-journal-num text-[11.5px] font-bold text-[#7A5413]">
-                    {pendingInvite.targetCode} · 待同意
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={handleCancelOrRejectInvite}
-                  className="cookie-btn-soft inline-flex flex-1 items-center justify-center gap-1 rounded-full bg-[#FFFDF9] py-2 text-[12.5px] font-extrabold text-[#6B5345]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  <span>{pendingInvite.direction === 'outgoing' ? '撤回' : '拒绝'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleApproveInvite}
-                  className="cookie-btn-sm inline-flex flex-1 items-center justify-center gap-1 rounded-full bg-[#FFA495] py-2 text-[12.5px] font-extrabold text-[#4B362A]"
-                >
-                  <Check className="h-3.5 w-3.5" strokeWidth={2.8} />
-                  <span>
-                    {pendingInvite.direction === 'outgoing' ? '对方同意' : '同意绑定'}
-                  </span>
-                </button>
-              </div>
-            </div>
           ) : (
             <div className="mt-3 space-y-3">
-              <div className="grid grid-cols-2 gap-1.5 rounded-[14px] border border-[#DFCAB4] bg-[#FAF2E5] p-1">
-                <button
-                  type="button"
-                  onClick={() => setInviteMode('send')}
-                  className={`rounded-[10px] py-1.5 text-[12px] font-extrabold transition ${
-                    inviteMode === 'send'
-                      ? 'bg-[#FFFDF9] text-[#4B362A] shadow-sm'
-                      : 'text-[#8A7060]'
-                  }`}
+              {/* 收到的伴侣邀请（需要本人同意才绑定） */}
+              {incomingInvites.map((inv) => (
+                <div
+                  key={inv.id}
+                  className="space-y-2.5 rounded-[16px] border-[1.6px] border-[#E4BA4E] bg-[#FFF4CC] p-3.5"
                 >
-                  邀请伴侣
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInviteMode('receive')}
-                  className={`rounded-[10px] py-1.5 text-[12px] font-extrabold transition ${
-                    inviteMode === 'receive'
-                      ? 'bg-[#FFFDF9] text-[#4B362A] shadow-sm'
-                      : 'text-[#8A7060]'
-                  }`}
-                >
-                  接受邀请
-                </button>
-              </div>
+                  <div>
+                    <div className="text-[13.5px] font-black text-[#4B362A]">
+                      {inv.targetNickname} 邀请你加入双人空间
+                    </div>
+                    <div className="mt-0.5 font-journal-num text-[11.5px] font-bold text-[#7A5413]">
+                      {inv.targetCode}
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={() => handleRespondInvite(inv.id, false)}
+                      className="cookie-btn-soft inline-flex flex-1 items-center justify-center gap-1 rounded-full bg-[#FFFDF9] py-2 text-[12.5px] font-extrabold text-[#6B5345]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>拒绝</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={() => handleRespondInvite(inv.id, true)}
+                      className="cookie-btn-sm inline-flex flex-1 items-center justify-center gap-1 rounded-full bg-[#FFA495] py-2 text-[12.5px] font-extrabold text-[#4B362A]"
+                    >
+                      <Check className="h-3.5 w-3.5" strokeWidth={2.8} />
+                      <span>同意绑定</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
 
-              <form onSubmit={handleSendOrReceiveInvite} className="space-y-2.5">
-                <input
-                  type="text"
-                  required
-                  maxLength={16}
-                  value={inviteTargetName}
-                  onChange={(e) => setInviteTargetName(e.target.value)}
-                  placeholder="对方昵称"
-                  className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
-                />
-                <input
-                  type="text"
-                  required
-                  maxLength={16}
-                  value={inviteTargetCode}
-                  onChange={(e) => setInviteTargetCode(e.target.value)}
-                  placeholder="对方邀请码，如 XX-8K4M2P"
-                  className="cookie-input w-full rounded-[13px] px-3.5 py-2 font-journal-num text-[13px] font-bold uppercase"
-                />
-                <button
-                  type="submit"
-                  className="cookie-btn-sm flex w-full items-center justify-center gap-1.5 rounded-full bg-[#FFE38D] py-2 text-[13px] font-extrabold text-[#4B362A]"
-                >
-                  {inviteMode === 'send' ? (
-                    <>
-                      <Send className="h-3.5 w-3.5" />
-                      <span>发出邀请</span>
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus className="h-3.5 w-3.5" />
-                      <span>提交待同意邀请</span>
-                    </>
-                  )}
-                </button>
-              </form>
+              {/* 已发出的待同意邀请 */}
+              {outgoingInvite && (
+                <div className="flex items-center justify-between gap-2 rounded-[15px] border border-[#DFCAB4] bg-[#FFF9EC] px-3.5 py-2.5">
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-black text-[#4B362A]">
+                      已邀请 {outgoingInvite.targetNickname}
+                    </div>
+                    <div className="font-journal-num text-[11px] font-bold text-[#8A7060]">
+                      {outgoingInvite.targetCode} · 等待对方同意
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={syncBusy}
+                    onClick={() => handleCancelInvite(outgoingInvite.id)}
+                    className="cookie-btn-soft shrink-0 rounded-full bg-[#FFFDF9] px-3 py-1 text-[11.5px] font-extrabold text-[#6B5345]"
+                  >
+                    撤回
+                  </button>
+                </div>
+              )}
+
+              {/* 发出伴侣邀请 */}
+              {!outgoingInvite && (
+                <form onSubmit={handleSendPartnerInvite} className="space-y-2.5">
+                  <input
+                    type="text"
+                    required
+                    value={inviteTargetCode}
+                    onChange={(e) => setInviteTargetCode(e.target.value)}
+                    placeholder="输入对方邀请码或邮箱"
+                    className="cookie-input w-full rounded-[13px] px-3.5 py-2 font-journal-num text-[13px] font-bold"
+                  />
+                  <button
+                    type="submit"
+                    disabled={syncBusy}
+                    className="cookie-btn-sm flex w-full items-center justify-center gap-1.5 rounded-full bg-[#FFE38D] py-2 text-[13px] font-extrabold text-[#4B362A] disabled:opacity-60"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>邀请伴侣</span>
+                  </button>
+                </form>
+              )}
             </div>
           )}
         </ScrapbookCard>
+
+        {/* 3. 中转服务地址（下拉折叠配置，本地试跑与线上 Cloudflare 一键切换） */}
+        <section className="cookie-card-warm overflow-hidden rounded-[22px]">
+          <button
+            type="button"
+            onClick={() => setServerExpanded((v) => !v)}
+            className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[#FFF9EC]"
+          >
+            <span className="text-[13.5px] font-extrabold text-[#4B362A]">
+              {t('syncServer')}
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 text-[#8A7060] transition-transform duration-200 ${
+                serverExpanded ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {serverExpanded && (
+            <div className="animate-fade-up space-y-2.5 border-t border-dashed border-[#EFE5D7] bg-[#FAF4E8]/70 px-4 py-3">
+              <input
+                type="url"
+                value={serverUrl}
+                onChange={(e) => setServerUrl(e.target.value)}
+                placeholder="https://xx1ove-cloud-sync.xxx.workers.dev"
+                className="cookie-input w-full rounded-[12px] px-3 py-2 font-journal-num text-[12px] font-bold"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  await settingsRepo.save({
+                    accountSpace: {
+                      ...space,
+                      cloudSync: {
+                        ...space.cloudSync,
+                        serverUrl: serverUrl.trim() || DEFAULT_CLOUD_SYNC_URL,
+                      },
+                    },
+                  });
+                  await refreshCloudStatus(false);
+                }}
+                className="cookie-btn-soft w-full rounded-full bg-[#FFFDF9] py-2 text-[12px] font-extrabold text-[#4B362A]"
+              >
+                保存并检测连通
+              </button>
+            </div>
+          )}
+        </section>
       </div>
 
       {/* 删除伴侣确认弹窗 */}
@@ -437,7 +761,7 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
               确定删除伴侣「{partner.nickname}」吗？
             </h3>
             <p className="mt-1.5 text-[12.5px] font-medium text-[#7D6658]">
-              解除后将停止双人空间关联，本机手账内容不受影响。
+              解除后将停止双人同步，本机手账内容不受影响。
             </p>
             <div className="mt-5 flex gap-2.5">
               <button
@@ -445,7 +769,7 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
                 onClick={() => setConfirmUnbindOpen(false)}
                 className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2 text-[13px] font-extrabold text-[#6B5345]"
               >
-                取消
+                {t('cancel')}
               </button>
               <button
                 type="button"

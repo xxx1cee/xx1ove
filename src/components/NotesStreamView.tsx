@@ -9,6 +9,7 @@ import {
 import { saveImageBlob } from '../storage/mediaService';
 import type { AnniversaryColorKey, QuickNote } from '../types/models';
 import { getTodayStr } from '../utils/dateUtils';
+import { useIsDarkTheme } from '../utils/useIsDarkTheme';
 import { CookieColorPicker } from './CookieColorPicker';
 import { CookieDatePicker } from './CookieDatePicker';
 import { ScrapbookCard, WASHI_TRIO, WashiTape } from './CuteIcons';
@@ -98,10 +99,11 @@ export function NotesStreamView({
   const [confirmRemoveEditPhoto, setConfirmRemoveEditPhoto] = useState(false);
   const [confirmUnsavedEditNote, setConfirmUnsavedEditNote] = useState(false);
 
+  const isDark = useIsDarkTheme();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
-  const selectedPreset = getAnniversaryColorPreset(paperColor);
-  const editSelectedPreset = getAnniversaryColorPreset(editPaperColor);
+  const selectedPreset = getAnniversaryColorPreset(paperColor, isDark);
+  const editSelectedPreset = getAnniversaryColorPreset(editPaperColor, isDark);
 
   // 与事件页、照片墙完全一致的「年份 → 月份」时间筛选结构
   const yearGroups = useMemo(() => {
@@ -531,7 +533,7 @@ export function NotesStreamView({
       ) : (
         <div className="space-y-4">
           {visibleNotes.map((note, idx) => {
-            const preset = getAnniversaryColorPreset(note.paperColor ?? 'butter');
+            const preset = getAnniversaryColorPreset(note.paperColor ?? 'butter', isDark);
             const tapeVariant = WASHI_TRIO[idx % WASHI_TRIO.length];
 
             return (

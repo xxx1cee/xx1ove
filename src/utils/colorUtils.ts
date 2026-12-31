@@ -98,8 +98,11 @@ export function hslToHex(h: number, s: number, l: number): string {
   return `#${toByte(r)}${toByte(g)}${toByte(b)}`;
 }
 
-/** 从任意十六进制色派生奶油手账纪念日配色（保证日历数字清晰、整体柔和协调） */
-export function deriveAnniversaryPaletteFromHex(hex: string): {
+/** 从任意十六进制色派生奶油手账纪念日配色（支持浅色 / 深色双套高对比度主题） */
+export function deriveAnniversaryPaletteFromHex(
+  hex: string,
+  isDark = false,
+): {
   bg: string;
   border: string;
   shadow: string;
@@ -109,6 +112,15 @@ export function deriveAnniversaryPaletteFromHex(hex: string): {
   const norm = normalizeHex(hex);
   const { h, s } = hexToHsl(norm);
   const softS = Math.min(Math.max(s, 28), 78);
+  if (isDark) {
+    return {
+      bg: hslToHex(h, Math.min(softS, 38), 21),
+      border: hslToHex(h, Math.min(softS, 45), 39),
+      shadow: hslToHex(h, Math.min(softS, 30), 11),
+      text: hslToHex(h, Math.min(softS + 8, 78), 80),
+      swatch: norm,
+    };
+  }
   return {
     bg: hslToHex(h, Math.min(softS + 4, 82), 91),
     border: hslToHex(h, Math.min(softS, 68), 71),
@@ -118,8 +130,11 @@ export function deriveAnniversaryPaletteFromHex(hex: string): {
   };
 }
 
-/** 从任意十六进制色派生手账本封面色与卡片淡底色 */
-export function deriveJournalCoverFromHex(hex: string): {
+/** 从任意十六进制色派生手账本封面色与卡片淡底色（支持浅色 / 深色双套） */
+export function deriveJournalCoverFromHex(
+  hex: string,
+  isDark = false,
+): {
   bg: string;
   softBg: string;
   border: string;
@@ -128,6 +143,13 @@ export function deriveJournalCoverFromHex(hex: string): {
   const { h, s, l } = hexToHsl(norm);
   const safeS = Math.min(Math.max(s, 24), 80);
   const badgeL = Math.min(Math.max(l, 66), 88);
+  if (isDark) {
+    return {
+      bg: hslToHex(h, safeS, Math.min(badgeL, 76)),
+      softBg: hslToHex(h, Math.min(safeS, 34), 22),
+      border: hslToHex(h, Math.min(safeS, 44), 42),
+    };
+  }
   return {
     bg: hslToHex(h, safeS, badgeL),
     softBg: hslToHex(h, Math.min(safeS, 70), 95),

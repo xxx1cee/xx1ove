@@ -21,6 +21,7 @@ import {
 } from '../components/CuteIcons';
 import { EventMediaImage } from '../components/EventMediaImage';
 import { JournalSwitcherPill } from '../components/JournalSwitcherPill';
+import { createT } from '../i18n';
 import { getAnniversaryColorPreset } from '../storage/db';
 import type { AppSettings, JournalBook, JournalEvent } from '../types/models';
 import {
@@ -33,6 +34,7 @@ import {
   getShortCalendarLabel,
   getTodayStr,
 } from '../utils/dateUtils';
+import { useIsDarkTheme } from '../utils/useIsDarkTheme';
 
 interface CalendarPageProps {
   events: JournalEvent[];
@@ -69,6 +71,8 @@ export function CalendarPage({
 }: CalendarPageProps) {
   const todayStr = getTodayStr();
   const [todayYear, todayMonth] = todayStr.split('-').map(Number);
+  const isDark = useIsDarkTheme();
+  const t = createT(settings.language);
 
   const [viewYear, setViewYear] = useState(todayYear);
   const [viewMonth, setViewMonth] = useState(todayMonth);
@@ -247,7 +251,7 @@ export function CalendarPage({
             <div className="flex items-baseline gap-2.5">
               <div>
                 <h1 className="text-[19px] font-black tracking-tight text-[#4B362A]">
-                  恋爱日历
+                  {t('calTitle')}
                 </h1>
                 <CuteWaveUnderline color="#FF9A8B" className="mt-0.5 h-[6px] w-14" />
               </div>
@@ -532,7 +536,7 @@ export function CalendarPage({
                     selection?.type === 'empty' && selection.day.dateStr === day.dateStr;
                   const primaryAnn = day.anniversaries[0];
                   const annPreset = primaryAnn
-                    ? getAnniversaryColorPreset(primaryAnn.color)
+                    ? getAnniversaryColorPreset(primaryAnn.color, isDark)
                     : null;
                   const subText = primaryAnn
                     ? primaryAnn.icon
@@ -817,7 +821,7 @@ export function CalendarPage({
             {selection.day.anniversaries.length > 0 && (
               <div className="mt-2.5 flex flex-wrap justify-center gap-1.5">
                 {selection.day.anniversaries.map((ann) => {
-                  const preset = getAnniversaryColorPreset(ann.color);
+                  const preset = getAnniversaryColorPreset(ann.color, isDark);
                   return (
                     <span
                       key={ann.id}

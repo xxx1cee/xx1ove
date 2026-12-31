@@ -2,6 +2,7 @@ import { Check, ChevronDown, Settings2 } from 'lucide-react';
 import { useState } from 'react';
 import { getJournalCoverPreset } from '../storage/db';
 import type { JournalBook } from '../types/models';
+import { useIsDarkTheme } from '../utils/useIsDarkTheme';
 import { JournalBookCoverThumb } from './JournalBookCoverThumb';
 
 interface JournalSwitcherPillProps {
@@ -21,10 +22,11 @@ export function JournalSwitcherPill({
   onManageJournals,
 }: JournalSwitcherPillProps) {
   const [open, setOpen] = useState(false);
+  const isDark = useIsDarkTheme();
 
   if (journals.length <= 1) return null;
 
-  const activePreset = getJournalCoverPreset(activeJournal.coverColor);
+  const activePreset = getJournalCoverPreset(activeJournal.coverColor, isDark);
 
   return (
     <div className="relative shrink-0">
@@ -69,7 +71,7 @@ export function JournalSwitcherPill({
             <div className="space-y-1">
               {journals.map((book) => {
                 const isActive = book.id === activeJournal.id;
-                const cover = getJournalCoverPreset(book.coverColor);
+                const cover = getJournalCoverPreset(book.coverColor, isDark);
                 const count = journalEventCounts[book.id] ?? 0;
 
                 return (

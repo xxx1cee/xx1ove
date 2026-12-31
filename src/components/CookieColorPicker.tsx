@@ -247,7 +247,13 @@ export function CookieColorPicker({
                   : 'border-[#5A4032]/30 hover:scale-105'
               }`}
             >
-              {active && <Check className="h-3 w-3 text-[#4B362A]" strokeWidth={3} />}
+              {active && (
+                <Check
+                  className="h-3 w-3"
+                  style={{ color: '#3B281E' }}
+                  strokeWidth={3}
+                />
+              )}
             </button>
           );
         })}
@@ -261,17 +267,18 @@ export function CookieColorPicker({
           title="调色盘"
           className={`inline-flex cursor-pointer items-center justify-center gap-1 rounded-full border-[1.7px] transition ${
             compact ? 'h-5.5 px-1.5 text-[10px]' : 'h-6.5 px-2.5 text-[11px]'
-          } font-extrabold text-[#4B362A] ${
+          } font-extrabold ${
             dialOpen || isCustomHex
               ? 'border-[#4B362A] shadow-[0_2px_0_#4B362A]'
-              : 'border-[#C9AE93] bg-[#FFFDF9] hover:border-[#5A4032]'
+              : 'border-[#C9AE93] hover:border-[#5A4032]'
           }`}
           style={
             isCustomHex
-              ? { backgroundColor: resolvedHex }
+              ? { backgroundColor: resolvedHex, color: '#3B281E' }
               : {
                   background:
                     'linear-gradient(135deg, #FFD3CC 0%, #FFF0B8 35%, #C5E5C6 68%, #C6E2F6 100%)',
+                  color: '#3B281E',
                 }
           }
         >
