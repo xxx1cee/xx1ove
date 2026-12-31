@@ -42,6 +42,7 @@ import {
   clearDemoData,
   createId,
   getAnniversaryColorPreset,
+  getCurrentActor,
   settingsRepo,
 } from '../storage/db';
 import { PHOTO_QUALITY_OPTIONS } from '../storage/mediaService';
@@ -59,6 +60,10 @@ import type {
   ThemeMode,
 } from '../types/models';
 import { getAnniversaryBannerDisplay, getTodayStr } from '../utils/dateUtils';
+import {
+  canManageBookLock,
+  isPartnerLockedBook,
+} from '../utils/journalAccess';
 import { hashJournalPassword, verifyJournalPassword } from '../utils/passcode';
 import { useIsDarkTheme } from '../utils/useIsDarkTheme';
 
@@ -78,6 +83,9 @@ interface SettingsPageProps {
   subPage: SettingsSubPage;
   settings: AppSettings;
   hasDemoItems: boolean;
+  lockedBookIds?: Set<string>;
+  onUnlockBook?: (book: JournalBook) => void;
+  onSyncTrigger?: () => void;
   onNavigateSubPage: (sub: SettingsSubPage) => void;
   onBack: () => void;
 }
@@ -95,11 +103,16 @@ export function SettingsPage({
   subPage,
   settings,
   hasDemoItems,
+  lockedBookIds,
+  onUnlockBook,
+  onSyncTrigger,
   onNavigateSubPage,
   onBack,
 }: SettingsPageProps) {
   const isDark = useIsDarkTheme();
   const t = createT(settings.language);
+  const currentActor = getCurrentActor(settings);
+  const partnerNickname = settings.accountSpace?.partner?.nickname;
   const [toast, setToast] = useState('');
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
@@ -264,6 +277,7 @@ export function SettingsPage({
       featuredBannerIds: nextFeatured,
       featuredBannerId: nextFeatured[0],
     });
+    onSyncTrigger?.();
     setAnnLabel('');
     showToast(`已添加「${clean}」`);
   };
@@ -274,6 +288,7 @@ export function SettingsPage({
         a.id === id ? { ...a, color } : a,
       ),
     });
+    onSyncTrigger?.();
   };
 
   const handleDeleteAnn = async (id: string) => {
@@ -284,6 +299,7 @@ export function SettingsPage({
       featuredBannerIds: nextFeatured,
       featuredBannerId: nextFeatured[0],
     });
+    onSyncTrigger?.();
     showToast('已删除');
   };
 
@@ -297,6 +313,10 @@ export function SettingsPage({
   };
 
   const handleSetBookPassword = async (book: JournalBook) => {
+    if (!canManageBookLock(book, currentActor.userId)) {
+      setLockError('仅该手账创建者可设置或修改密码');
+      return;
+    }
     const p1 = newPinInput.trim();
     const p2 = confirmPinInput.trim();
     if (p1.length < 4) {
@@ -315,10 +335,28 @@ export function SettingsPage({
       }
     }
     const hash = await hashJournalPassword(p1);
+    const now = Date.now();
     const nextJournals = settings.journals.map((j) =>
-      j.id === book.id ? { ...j, passwordHash: hash } : j,
+      j.id === book.id
+        ? {
+            ...j,
+            passwordHash: hash,
+            ownerUserId:
+              j.ownerUserId && j.ownerUserId !== 'local_me'
+                ? j.ownerUserId
+                : currentActor.userId,
+            ownerNickname:
+              j.ownerNickname && j.ownerNickname !== '我'
+                ? j.ownerNickname
+                : currentActor.nickname,
+            lockUpdatedAt: now,
+          }
+        : j,
     );
     await settingsRepo.save({ journals: nextJournals });
+    const updatedBook = nextJournals.find((j) => j.id === book.id);
+    if (updatedBook) onUnlockBook?.(updatedBook);
+    onSyncTrigger?.();
     resetLockInputs();
     setExpandedBookId(null);
     showToast(book.passwordHash ? `已修改「${book.name}」的密码` : `已为「${book.name}」开启密码`);
@@ -326,18 +364,44 @@ export function SettingsPage({
 
   const handleRemoveBookPassword = async (book: JournalBook) => {
     if (!book.passwordHash) return;
+    if (!canManageBookLock(book, currentActor.userId)) {
+      setLockError('仅该手账创建者可关闭密码');
+      return;
+    }
     const ok = await verifyJournalPassword(currentPinInput, book.passwordHash);
     if (!ok) {
       setLockError('当前密码不正确');
       return;
     }
     const nextJournals = settings.journals.map((j) =>
-      j.id === book.id ? { ...j, passwordHash: undefined } : j,
+      j.id === book.id
+        ? {
+            ...j,
+            passwordHash: undefined,
+            lockUpdatedAt: Date.now(),
+          }
+        : j,
     );
     await settingsRepo.save({ journals: nextJournals });
+    const updatedBook = nextJournals.find((j) => j.id === book.id);
+    if (updatedBook) onUnlockBook?.(updatedBook);
+    onSyncTrigger?.();
     resetLockInputs();
     setExpandedBookId(null);
     showToast(`已关闭「${book.name}」的密码`);
+  };
+
+  const handleVerifyPartnerBookUnlock = async (book: JournalBook) => {
+    if (!book.passwordHash) return;
+    const ok = await verifyJournalPassword(currentPinInput, book.passwordHash);
+    if (!ok) {
+      setLockError('密码不正确，请重试');
+      return;
+    }
+    onUnlockBook?.(book);
+    resetLockInputs();
+    setExpandedBookId(null);
+    showToast(`已解锁「${book.name}」`);
   };
 
   // === 本地导出与备份操作 ===
@@ -1156,12 +1220,29 @@ export function SettingsPage({
           </div>
         )}
 
-        {/* ==================== 二级页：手账密码（精简交互：已加密点按钮再展开输入框，无立即上锁） ==================== */}
+        {/* ==================== 二级页：手账密码（仅创建者可设置/改密/关密；伴侣可验证解锁） ==================== */}
         {subPage === 'journalLock' && (
           <section className="cookie-card-warm overflow-hidden rounded-[22px] divide-y-[1.5px] divide-dashed divide-[#EFE5D7]">
             {settings.journals.map((book) => {
               const hasLock = Boolean(book.passwordHash);
+              const isOwner = canManageBookLock(book, currentActor.userId);
+              const isPartnerLocked = isPartnerLockedBook(book, currentActor.userId);
+              const isStillLocked = lockedBookIds ? lockedBookIds.has(book.id) : hasLock;
+              const ownerLabel =
+                (book.ownerNickname && book.ownerNickname !== '我'
+                  ? book.ownerNickname
+                  : partnerNickname) || '对方';
               const isOpen = expandedBookId === book.id;
+
+              const badgeText = !isOwner
+                ? hasLock
+                  ? isStillLocked
+                    ? `${ownerLabel}已加密`
+                    : '已解锁'
+                  : `${ownerLabel}创建`
+                : hasLock
+                  ? t('locked')
+                  : t('unlocked');
 
               return (
                 <div key={book.id}>
@@ -1187,12 +1268,14 @@ export function SettingsPage({
                     <div className="flex shrink-0 items-center gap-1.5">
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
-                          hasLock
+                          hasLock && isStillLocked
                             ? 'bg-[#FFE89E] text-[#5D431E]'
-                            : 'bg-[#FAF1E4] text-[#8A7060]'
+                            : hasLock && !isStillLocked
+                              ? 'bg-[#DFF3E2] text-[#2F6638]'
+                              : 'bg-[#FAF1E4] text-[#8A7060]'
                         }`}
                       >
-                        {hasLock ? t('locked') : t('unlocked')}
+                        {badgeText}
                       </span>
                       <ChevronDown
                         className={`h-4 w-4 text-[#8A7060] transition-transform duration-200 ${
@@ -1204,7 +1287,44 @@ export function SettingsPage({
 
                   {isOpen && (
                     <div className="animate-fade-up space-y-2.5 border-t border-dashed border-[#EFE5D7] bg-[#FAF4E8]/70 px-4 py-3.5">
-                      {!hasLock ? (
+                      {!isOwner ? (
+                        <>
+                          <p className="text-[12px] font-medium leading-relaxed text-[#7D6658]">
+                            {isPartnerLocked
+                              ? `该手账由「${ownerLabel}」加密，仅创建者可修改或关闭密码。`
+                              : `该手账由「${ownerLabel}」创建，仅创建者可设置加密。`}
+                          </p>
+                          {isPartnerLocked && isStillLocked && (
+                            <>
+                              <input
+                                type="password"
+                                inputMode="numeric"
+                                maxLength={12}
+                                value={currentPinInput}
+                                onChange={(e) => {
+                                  setCurrentPinInput(e.target.value);
+                                  setLockError('');
+                                }}
+                                placeholder="输入对方手账密码以解锁"
+                                className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
+                              />
+                              {lockError && (
+                                <div className="text-[12px] font-extrabold text-[#C84A3E]">
+                                  {lockError}
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleVerifyPartnerBookUnlock(book)}
+                                className="cookie-btn-sm inline-flex w-full items-center justify-center gap-1 rounded-full bg-[#FFA495] py-2 text-[12.5px] font-extrabold text-[#4B362A]"
+                              >
+                                <Unlock className="h-3.5 w-3.5" />
+                                <span>验证解锁</span>
+                              </button>
+                            </>
+                          )}
+                        </>
+                      ) : !hasLock ? (
                         <>
                           <input
                             type="password"

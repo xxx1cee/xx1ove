@@ -41,6 +41,7 @@ interface CalendarPageProps {
   settings: AppSettings;
   activeJournal: JournalBook;
   journalEventCounts: Record<string, number>;
+  lockedBookIds?: Set<string>;
   focusDate?: string | null;
   onConsumeFocusDate?: () => void;
   onOpenEventDetail: (eventId: string) => void;
@@ -61,6 +62,7 @@ export function CalendarPage({
   settings,
   activeJournal,
   journalEventCounts,
+  lockedBookIds,
   focusDate,
   onConsumeFocusDate,
   onOpenEventDetail,
@@ -271,6 +273,7 @@ export function CalendarPage({
               journals={settings.journals}
               activeJournal={activeJournal}
               journalEventCounts={journalEventCounts}
+              lockedBookIds={lockedBookIds}
               onSwitchJournal={onSwitchJournal}
               onManageJournals={onSwitchToProfile}
             />

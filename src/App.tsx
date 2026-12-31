@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BannerAnniversaryModal } from './components/BannerAnniversaryModal';
 import { BottomNav } from './components/BottomNav';
 import { JournalLockOverlay } from './components/JournalLockOverlay';
+import { LockedBookSyncModal } from './components/LockedBookSyncModal';
 import { AccountSpacePage } from './pages/AccountSpacePage';
 import { CalendarPage } from './pages/CalendarPage';
 import { EventDetailPage } from './pages/EventDetailPage';
@@ -48,6 +49,14 @@ import type {
   QuickNote,
 } from './types/models';
 import { getTodayStr } from './utils/dateUtils';
+import {
+  getPendingLockedBookPrompts,
+  isBookLockedForUser,
+  isBookSkippedForUser,
+  isPartnerLockedBook,
+  loadAccountBookAccess,
+  saveAccountBookAccess,
+} from './utils/journalAccess';
 import { buildEventDraftFromPlan } from './utils/planToEvent';
 
 type NavRoute =
@@ -72,7 +81,12 @@ export function App() {
   const [focusLetterId, setFocusLetterId] = useState<string | null>(null);
   const [focusNoteId, setFocusNoteId] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
-  const [unlockedJournalIds, setUnlockedJournalIds] = useState<Record<string, boolean>>({});
+  const [sessionUnlockedHashes, setSessionUnlockedHashes] = useState<
+    Record<string, string>
+  >({});
+  const [persistedBookAccess, setPersistedBookAccess] = useState(() =>
+    loadAccountBookAccess('local_me'),
+  );
   const autoSyncTimerRef = useRef<number | null>(null);
 
   const editorBackHandlerRef = useRef<(() => void) | null>(null);
@@ -216,6 +230,14 @@ export function App() {
     settings.fontScale,
   ]);
 
+  const currentActor = useMemo(() => getCurrentActor(settings), [settings]);
+
+  // 切换登录账号时，自动切换该账号独立的「已解锁/已跳过手账」状态
+  useEffect(() => {
+    setPersistedBookAccess(loadAccountBookAccess(currentActor.userId));
+    setSessionUnlockedHashes({});
+  }, [currentActor.userId]);
+
   const activeJournal = useMemo(
     () =>
       settings.journals.find((j) => j.id === settings.activeJournalId) ??
@@ -224,8 +246,117 @@ export function App() {
     [settings.journals, settings.activeJournalId],
   );
 
-  const isActiveJournalLocked = Boolean(
-    activeJournal.passwordHash && !unlockedJournalIds[activeJournal.id],
+  const lockedBookIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const j of settings.journals) {
+      if (
+        isBookLockedForUser(
+          j,
+          currentActor.userId,
+          sessionUnlockedHashes,
+          persistedBookAccess,
+        )
+      ) {
+        set.add(j.id);
+      }
+    }
+    return set;
+  }, [
+    settings.journals,
+    currentActor.userId,
+    sessionUnlockedHashes,
+    persistedBookAccess,
+  ]);
+
+  const skippedBookIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const j of settings.journals) {
+      if (isBookSkippedForUser(j, currentActor.userId, persistedBookAccess)) {
+        set.add(j.id);
+      }
+    }
+    return set;
+  }, [settings.journals, currentActor.userId, persistedBookAccess]);
+
+  const pendingLockedBookPrompts = useMemo(
+    () =>
+      getPendingLockedBookPrompts(
+        settings.journals,
+        currentActor.userId,
+        sessionUnlockedHashes,
+        persistedBookAccess,
+      ),
+    [
+      settings.journals,
+      currentActor.userId,
+      sessionUnlockedHashes,
+      persistedBookAccess,
+    ],
+  );
+
+  const isActiveJournalLocked = lockedBookIds.has(activeJournal.id);
+
+  const handleUnlockBook = useCallback(
+    (book: JournalBook) => {
+      if (!book.passwordHash) return;
+      setSessionUnlockedHashes((prev) => ({
+        ...prev,
+        [book.id]: book.passwordHash!,
+      }));
+      if (isPartnerLockedBook(book, currentActor.userId)) {
+        setPersistedBookAccess((prev) => {
+          const nextSkipped = { ...prev.skipped };
+          delete nextSkipped[book.id];
+          const next = {
+            unlocked: { ...prev.unlocked, [book.id]: book.passwordHash! },
+            skipped: nextSkipped,
+          };
+          saveAccountBookAccess(currentActor.userId, next);
+          return next;
+        });
+      }
+    },
+    [currentActor.userId],
+  );
+
+  const handleSkipLockedBook = useCallback(
+    (book: JournalBook) => {
+      if (!book.passwordHash) return;
+      const nextSkippedMap = {
+        ...persistedBookAccess.skipped,
+        [book.id]: book.passwordHash,
+      };
+      const nextAccess = {
+        unlocked: persistedBookAccess.unlocked,
+        skipped: nextSkippedMap,
+      };
+      setPersistedBookAccess(nextAccess);
+      saveAccountBookAccess(currentActor.userId, nextAccess);
+
+      // 若当前正停留在这本被跳过的加密手账，自动切换到一本未上锁的手账本方便直接查看
+      if (activeJournal.id === book.id) {
+        const openBook = settings.journals.find(
+          (j) =>
+            j.id !== book.id &&
+            !isBookLockedForUser(
+              j,
+              currentActor.userId,
+              sessionUnlockedHashes,
+              nextAccess,
+            ),
+        );
+        if (openBook) {
+          void settingsRepo.save({ activeJournalId: openBook.id });
+        }
+      }
+    },
+    [
+      activeJournal.id,
+      currentActor.userId,
+      persistedBookAccess,
+      sessionUnlockedHashes,
+      settings.journals,
+    ],
   );
 
   const activeEvents = useMemo(
@@ -250,13 +381,13 @@ export function App() {
 
   const activeActivities = useMemo(
     () =>
-      allActivities.filter(
-        (a) => !a.journalId || resolveJournalId(a.journalId) === activeJournal.id,
-      ),
-    [allActivities, activeJournal.id],
+      allActivities.filter((a) => {
+        const jid = resolveJournalId(a.journalId);
+        if (lockedBookIds.has(jid)) return false;
+        return jid === activeJournal.id;
+      }),
+    [allActivities, activeJournal.id, lockedBookIds],
   );
-
-  const currentActor = useMemo(() => getCurrentActor(settings), [settings]);
 
   const triggerCoupleSync = useCallback(async () => {
     const latestSettings = await settingsRepo.get();
@@ -883,12 +1014,31 @@ export function App() {
 
   const handleSaveJournalBook = async (book: JournalBook, isNew: boolean) => {
     const current = await settingsRepo.get();
+    const actor = getCurrentActor(current);
+    const stampedBook: JournalBook = isNew
+      ? {
+          ...book,
+          ownerUserId: actor.userId,
+          ownerNickname: actor.nickname,
+        }
+      : {
+          ...book,
+          ownerUserId:
+            book.ownerUserId ??
+            current.journals.find((j) => j.id === book.id)?.ownerUserId,
+          ownerNickname:
+            book.ownerNickname ??
+            current.journals.find((j) => j.id === book.id)?.ownerNickname,
+          lockUpdatedAt:
+            book.lockUpdatedAt ??
+            current.journals.find((j) => j.id === book.id)?.lockUpdatedAt,
+        };
     const nextJournals = isNew
-      ? [...current.journals, book]
-      : current.journals.map((j) => (j.id === book.id ? book : j));
+      ? [...current.journals, stampedBook]
+      : current.journals.map((j) => (j.id === stampedBook.id ? stampedBook : j));
     await settingsRepo.save({
       journals: nextJournals,
-      activeJournalId: isNew ? book.id : current.activeJournalId,
+      activeJournalId: isNew ? stampedBook.id : current.activeJournalId,
     });
     scheduleAutoSync();
   };
@@ -900,7 +1050,11 @@ export function App() {
 
   const activeDetailEvent =
     route.kind === 'detail'
-      ? allEvents.find((e) => e.id === route.eventId)
+      ? allEvents.find(
+          (e) =>
+            e.id === route.eventId &&
+            !lockedBookIds.has(resolveJournalId(e.journalId)),
+        )
       : undefined;
 
   const canGoBackOnTab = route.kind === 'tab' && history.length > 0;
@@ -952,6 +1106,9 @@ export function App() {
             subPage={route.subPage}
             settings={settings}
             hasDemoItems={hasDemoItems}
+            lockedBookIds={lockedBookIds}
+            onUnlockBook={handleUnlockBook}
+            onSyncTrigger={scheduleAutoSync}
             onNavigateSubPage={(sub) => pushRoute({ kind: 'settings', subPage: sub })}
             onBack={popRoute}
           />
@@ -961,9 +1118,9 @@ export function App() {
               <JournalLockOverlay
                 book={activeJournal}
                 otherBooks={settings.journals.filter((j) => j.id !== activeJournal.id)}
-                onUnlocked={(jid) =>
-                  setUnlockedJournalIds((prev) => ({ ...prev, [jid]: true }))
-                }
+                currentUserId={currentActor.userId}
+                partnerFallbackName={settings.accountSpace?.partner?.nickname}
+                onUnlocked={handleUnlockBook}
                 onSwitchJournal={handleSwitchJournal}
               />
             ) : (
@@ -977,6 +1134,7 @@ export function App() {
                     settings={settings}
                     activeJournal={activeJournal}
                     journalEventCounts={journalEventCounts}
+                    lockedBookIds={lockedBookIds}
                     focusNoteId={focusNoteId}
                     onConsumeFocusNoteId={() => setFocusNoteId(null)}
                     syncBusy={syncBusy}
@@ -1020,6 +1178,7 @@ export function App() {
                     settings={settings}
                     activeJournal={activeJournal}
                     journalEventCounts={journalEventCounts}
+                    lockedBookIds={lockedBookIds}
                     focusDate={calendarFocusDate}
                     onConsumeFocusDate={() => setCalendarFocusDate(null)}
                     onBack={canGoBackOnTab ? popRoute : undefined}
@@ -1075,9 +1234,11 @@ export function App() {
                   <ProfilePage
                     settings={settings}
                     activeJournal={activeJournal}
-                    eventsCount={activeEvents.length}
-                    plansCount={activePlans.length}
+                    eventsCount={isActiveJournalLocked ? 0 : activeEvents.length}
+                    plansCount={isActiveJournalLocked ? 0 : activePlans.length}
                     journalEventCounts={journalEventCounts}
+                    lockedBookIds={lockedBookIds}
+                    skippedBookIds={skippedBookIds}
                     onSwitchJournal={handleSwitchJournal}
                     onSaveJournalBook={handleSaveJournalBook}
                     onDeleteJournalBook={handleDeleteJournalBook}
@@ -1106,6 +1267,15 @@ export function App() {
               await settingsRepo.save(patch);
               scheduleAutoSync();
             }}
+          />
+        )}
+
+        {ready && pendingLockedBookPrompts.length > 0 && (
+          <LockedBookSyncModal
+            books={pendingLockedBookPrompts}
+            partnerFallbackName={settings.accountSpace?.partner?.nickname}
+            onUnlockBook={handleUnlockBook}
+            onSkipBook={handleSkipLockedBook}
           />
         )}
       </div>

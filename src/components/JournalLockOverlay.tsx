@@ -8,19 +8,31 @@ import { JournalBookCoverThumb } from './JournalBookCoverThumb';
 interface JournalLockOverlayProps {
   book: JournalBook;
   otherBooks: JournalBook[];
-  onUnlocked: (journalId: string) => void;
+  partnerFallbackName?: string;
+  currentUserId?: string;
+  onUnlocked: (book: JournalBook) => void;
   onSwitchJournal: (journalId: string) => void;
 }
 
 export function JournalLockOverlay({
   book,
   otherBooks,
+  partnerFallbackName,
+  currentUserId = 'local_me',
   onUnlocked,
   onSwitchJournal,
 }: JournalLockOverlayProps) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
+
+  const isPartnerOwned =
+    Boolean(book.ownerUserId && book.ownerUserId !== 'local_me') &&
+    book.ownerUserId !== currentUserId;
+  const ownerLabel =
+    (book.ownerNickname && book.ownerNickname !== '我'
+      ? book.ownerNickname
+      : partnerFallbackName) || '对方';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,7 +43,7 @@ export function JournalLockOverlay({
       const ok = await verifyJournalPassword(pin, book.passwordHash);
       if (ok) {
         setPin('');
-        onUnlocked(book.id);
+        onUnlocked(book);
       } else {
         setError('密码不正确，请重试');
         setPin('');
@@ -67,6 +79,11 @@ export function JournalLockOverlay({
           <h2 className="mt-4 text-[17px] font-black text-[#4B362A]">
             {book.name}
           </h2>
+          {isPartnerOwned && (
+            <p className="mt-1 text-[12px] font-bold text-[#8A7060]">
+              由 {ownerLabel} 加密，输入密码即可查看
+            </p>
+          )}
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-3">

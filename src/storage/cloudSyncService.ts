@@ -303,7 +303,7 @@ function saveSyncCursor(coupleId: string, cursor: LocalSyncCursor): void {
 }
 
 interface SharedCoupleMeta {
-  journals: Array<Omit<JournalBook, 'passwordHash'>>;
+  journals: JournalBook[];
   anniversaries: AnniversaryItem[];
   loveStartDate?: string;
   featuredBannerIds?: string[];
@@ -318,6 +318,9 @@ function buildSharedMetaSignature(meta: Omit<SharedCoupleMeta, 'updatedAt'>): st
       icon: j.icon,
       coverColor: j.coverColor,
       coverMediaId: j.coverMediaId ?? null,
+      passwordHash: j.passwordHash ?? null,
+      ownerUserId: j.ownerUserId ?? null,
+      lockUpdatedAt: j.lockUpdatedAt ?? 0,
     })),
     anniversaries: meta.anniversaries.map((a) => ({
       id: a.id,
@@ -329,6 +332,88 @@ function buildSharedMetaSignature(meta: Omit<SharedCoupleMeta, 'updatedAt'>): st
     })),
     loveStartDate: meta.loveStartDate ?? '',
   });
+}
+
+/**
+ * 合并同步到的单本手账元信息与上锁状态（仅该手账创建者有权变更其密码锁）
+ */
+export function mergeSyncedJournalBook(
+  localBook: JournalBook | undefined,
+  incomingBook: JournalBook,
+  senderUserId: string,
+  senderNickname?: string,
+): JournalBook {
+  const healedOwnerId =
+    !incomingBook.ownerUserId || incomingBook.ownerUserId === 'local_me'
+      ? incomingBook.passwordHash || incomingBook.id !== 'journal_default'
+        ? senderUserId
+        : undefined
+      : incomingBook.ownerUserId;
+  const healedOwnerName =
+    healedOwnerId === senderUserId
+      ? incomingBook.ownerNickname && incomingBook.ownerNickname !== '我'
+        ? incomingBook.ownerNickname
+        : senderNickname
+      : incomingBook.ownerNickname;
+
+  const healedIncoming: JournalBook = {
+    ...incomingBook,
+    ownerUserId: healedOwnerId,
+    ownerNickname: healedOwnerName,
+  };
+
+  if (!localBook) return healedIncoming;
+
+  const localOwner =
+    localBook.ownerUserId && localBook.ownerUserId !== 'local_me'
+      ? localBook.ownerUserId
+      : undefined;
+
+  // 若本地手账已归属某个明确创建者，只允许该创建者同步变更密码锁状态
+  if (localOwner) {
+    if (
+      senderUserId === localOwner &&
+      (healedIncoming.lockUpdatedAt ?? 0) >= (localBook.lockUpdatedAt ?? 0)
+    ) {
+      return {
+        ...localBook,
+        name: healedIncoming.name,
+        icon: healedIncoming.icon,
+        coverColor: healedIncoming.coverColor,
+        coverMediaId: healedIncoming.coverMediaId,
+        passwordHash: healedIncoming.passwordHash,
+        lockUpdatedAt: healedIncoming.lockUpdatedAt ?? localBook.lockUpdatedAt,
+        ownerUserId: localOwner,
+        ownerNickname: healedIncoming.ownerNickname ?? localBook.ownerNickname,
+      };
+    }
+    return localBook;
+  }
+
+  // 共享默认手账本（尚无明确锁归属）：谁先上锁或谁的锁时间戳更新，即采纳其上锁状态与锁创建者
+  const incLockTs = healedIncoming.lockUpdatedAt ?? (healedIncoming.passwordHash ? 1 : 0);
+  const localLockTs = localBook.lockUpdatedAt ?? (localBook.passwordHash ? 1 : 0);
+  if (incLockTs > localLockTs) {
+    return {
+      ...localBook,
+      name: healedIncoming.name,
+      icon: healedIncoming.icon,
+      coverColor: healedIncoming.coverColor,
+      coverMediaId: healedIncoming.coverMediaId,
+      passwordHash: healedIncoming.passwordHash,
+      ownerUserId: healedIncoming.ownerUserId ?? senderUserId,
+      ownerNickname: healedIncoming.ownerNickname ?? senderNickname,
+      lockUpdatedAt: healedIncoming.lockUpdatedAt,
+    };
+  }
+
+  return {
+    ...localBook,
+    name: healedIncoming.name || localBook.name,
+    icon: healedIncoming.icon || localBook.icon,
+    coverColor: healedIncoming.coverColor || localBook.coverColor,
+    coverMediaId: healedIncoming.coverMediaId ?? localBook.coverMediaId,
+  };
 }
 
 let inFlightSync: Promise<RelaySyncResult> | null = null;
@@ -438,6 +523,27 @@ export async function claimPreLoginLocalRecords(
         actorNickname: myNickname,
       });
     }
+  }
+
+  // 将登录前本机自建手账本或已上锁手账本的创建者归属更新为当前账号
+  const currentSettings = await settingsRepo.get();
+  let booksChanged = false;
+  const updatedBooks = currentSettings.journals.map((j) => {
+    const needsOwner =
+      (!j.ownerUserId || j.ownerUserId === 'local_me') &&
+      (j.id !== 'journal_default' || Boolean(j.passwordHash));
+    if (needsOwner) {
+      booksChanged = true;
+      return {
+        ...j,
+        ownerUserId: myUserId,
+        ownerNickname: myNickname,
+      };
+    }
+    return j;
+  });
+  if (booksChanged) {
+    await settingsRepo.save({ journals: updatedBooks });
   }
 }
 
@@ -687,17 +793,17 @@ async function executeCoupleRelaySync(
       const incoming = op.payload as SharedCoupleMeta;
       const currentSettings = await settingsRepo.get();
 
-      // 合并手账本列表：保留每本本地密码锁，合入伴侣新建/改名的手账本
+      // 合并手账本列表与上锁状态（仅创建者可变更自己手账的密码锁）
       const bookMap = new Map<string, JournalBook>();
       for (const j of currentSettings.journals) {
         bookMap.set(j.id, j);
       }
       for (const incBook of incoming.journals ?? []) {
         const localBook = bookMap.get(incBook.id);
-        bookMap.set(incBook.id, {
-          ...incBook,
-          passwordHash: localBook?.passwordHash,
-        });
+        bookMap.set(
+          incBook.id,
+          mergeSyncedJournalBook(localBook, incBook, op.senderUserId, partnerName),
+        );
       }
       const mergedJournals = Array.from(bookMap.values());
 
@@ -731,7 +837,7 @@ async function executeCoupleRelaySync(
       });
 
       pushedSharedMetaHash = buildSharedMetaSignature({
-        journals: updatedSettings.journals.map(({ passwordHash: _p, ...rest }) => rest),
+        journals: updatedSettings.journals,
         anniversaries: updatedSettings.anniversaries,
         loveStartDate: updatedSettings.loveStartDate,
         featuredBannerIds: updatedSettings.featuredBannerIds,
@@ -858,9 +964,24 @@ async function executeCoupleRelaySync(
     }
   }
 
-  // 同步多手账本列表、自定义封面与纪念日配置
+  // 同步多手账本列表、每本密码锁状态、自定义封面与纪念日配置
+  const normalizedJournalsForPush: JournalBook[] = latestSettings.journals.map((j) => {
+    const needsMyOwner =
+      (!j.ownerUserId || j.ownerUserId === 'local_me') &&
+      (j.id !== 'journal_default' || Boolean(j.passwordHash));
+    if (needsMyOwner) {
+      return {
+        ...j,
+        ownerUserId: myUserId,
+        ownerNickname: myNickname,
+        lockUpdatedAt: j.lockUpdatedAt ?? (j.passwordHash ? now : undefined),
+      };
+    }
+    return j;
+  });
+
   const sharedMetaPayload: SharedCoupleMeta = {
-    journals: latestSettings.journals.map(({ passwordHash: _p, ...rest }) => rest),
+    journals: normalizedJournalsForPush,
     anniversaries: latestSettings.anniversaries,
     loveStartDate: latestSettings.loveStartDate,
     featuredBannerIds: latestSettings.featuredBannerIds,
@@ -870,7 +991,9 @@ async function executeCoupleRelaySync(
   const hasMeaningfulSharedMeta =
     sharedMetaPayload.anniversaries.length > 0 ||
     sharedMetaPayload.journals.length > 1 ||
-    sharedMetaPayload.journals.some((j) => Boolean(j.coverMediaId)) ||
+    sharedMetaPayload.journals.some(
+      (j) => Boolean(j.coverMediaId) || Boolean(j.passwordHash) || Boolean(j.lockUpdatedAt),
+    ) ||
     Boolean(pushedSharedMetaHash);
   if (hasMeaningfulSharedMeta && nextSharedHash !== pushedSharedMetaHash) {
     opsToPush.push({

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Settings2 } from 'lucide-react';
+import { Check, ChevronDown, Lock, Settings2 } from 'lucide-react';
 import { useState } from 'react';
 import { getJournalCoverPreset } from '../storage/db';
 import type { JournalBook } from '../types/models';
@@ -9,6 +9,7 @@ interface JournalSwitcherPillProps {
   journals: JournalBook[];
   activeJournal: JournalBook;
   journalEventCounts: Record<string, number>;
+  lockedBookIds?: Set<string>;
   onSwitchJournal: (journalId: string) => Promise<void>;
   onManageJournals: () => void;
 }
@@ -18,6 +19,7 @@ export function JournalSwitcherPill({
   journals,
   activeJournal,
   journalEventCounts,
+  lockedBookIds,
   onSwitchJournal,
   onManageJournals,
 }: JournalSwitcherPillProps) {
@@ -106,11 +108,18 @@ export function JournalSwitcherPill({
                       roundedClass="rounded-[10px]"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[12px] font-extrabold text-[#4B362A]">
-                        {book.name}
+                      <div className="flex items-center gap-1">
+                        <span className="truncate text-[12px] font-extrabold text-[#4B362A]">
+                          {book.name}
+                        </span>
+                        {lockedBookIds?.has(book.id) && (
+                          <Lock className="h-3 w-3 shrink-0 text-[#C87D4B]" />
+                        )}
                       </div>
                       <div className="font-journal-num text-[10px] font-bold text-[#937B6C]">
-                        {count} 篇手账
+                        {lockedBookIds?.has(book.id)
+                          ? '已加密'
+                          : `${count} 篇手账`}
                       </div>
                     </div>
                     {isActive && (

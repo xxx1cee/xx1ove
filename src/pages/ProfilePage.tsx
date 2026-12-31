@@ -28,6 +28,8 @@ interface ProfilePageProps {
   eventsCount: number;
   plansCount: number;
   journalEventCounts: Record<string, number>;
+  lockedBookIds?: Set<string>;
+  skippedBookIds?: Set<string>;
   onSwitchJournal: (journalId: string) => Promise<void>;
   onSaveJournalBook: (book: JournalBook, isNew: boolean) => Promise<void>;
   onDeleteJournalBook: (journalId: string) => Promise<void>;
@@ -41,6 +43,8 @@ export function ProfilePage({
   eventsCount,
   plansCount,
   journalEventCounts,
+  lockedBookIds,
+  skippedBookIds,
   onSwitchJournal,
   onSaveJournalBook,
   onDeleteJournalBook,
@@ -175,6 +179,8 @@ export function ProfilePage({
               const isActive = book.id === activeJournal.id;
               const cover = getJournalCoverPreset(book.coverColor, isDark);
               const count = journalEventCounts[book.id] ?? 0;
+              const isLockedNow = lockedBookIds?.has(book.id) ?? false;
+              const isSkippedNow = skippedBookIds?.has(book.id) ?? false;
 
               return (
                 <div
@@ -215,7 +221,13 @@ export function ProfilePage({
                       )}
                     </div>
                     <div className="mt-0.5 flex items-center gap-1 text-[10.5px] font-bold text-[#8A7060]">
-                      <span className="font-journal-num">{count} 篇</span>
+                      <span className="font-journal-num">
+                        {isSkippedNow
+                          ? '已跳过'
+                          : isLockedNow
+                            ? '已加密'
+                            : `${count} 篇`}
+                      </span>
                       {isActive && (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FFA495] px-1.5 py-0.2 text-[9px] font-black text-[#4B362A]">
                           <Check className="h-2.5 w-2.5" strokeWidth={3} />
@@ -225,17 +237,19 @@ export function ProfilePage({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setEditingModal({ mode: 'edit', book });
-                    }}
-                    aria-label={`编辑「${book.name}」`}
-                    className="absolute right-1.5 top-1.5 flex h-5.5 w-5.5 items-center justify-center rounded-full bg-[#FFFDF9]/92 text-[#8A7060] hover:bg-[#FFE38D] hover:text-[#4B362A]"
-                  >
-                    <Edit3 className="h-3 w-3" />
-                  </button>
+                  {!isLockedNow && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingModal({ mode: 'edit', book });
+                      }}
+                      aria-label={`编辑「${book.name}」`}
+                      className="absolute right-1.5 top-1.5 flex h-5.5 w-5.5 items-center justify-center rounded-full bg-[#FFFDF9]/92 text-[#8A7060] hover:bg-[#FFE38D] hover:text-[#4B362A]"
+                    >
+                      <Edit3 className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
               );
             })}

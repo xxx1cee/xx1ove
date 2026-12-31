@@ -40,6 +40,7 @@ interface EventsPageProps {
   settings: AppSettings;
   activeJournal: JournalBook;
   journalEventCounts: Record<string, number>;
+  lockedBookIds?: Set<string>;
   focusNoteId?: string | null;
   onConsumeFocusNoteId?: () => void;
   syncBusy?: boolean;
@@ -78,6 +79,7 @@ export function EventsPage({
   settings,
   activeJournal,
   journalEventCounts,
+  lockedBookIds,
   focusNoteId,
   onConsumeFocusNoteId,
   syncBusy,
@@ -315,6 +317,7 @@ export function EventsPage({
             journals={settings.journals}
             activeJournal={activeJournal}
             journalEventCounts={journalEventCounts}
+            lockedBookIds={lockedBookIds}
             onSwitchJournal={onSwitchJournal}
             onManageJournals={onSwitchToProfile}
           />

@@ -87,7 +87,10 @@ export interface JournalBook {
   icon: JournalIconKey;
   coverColor: JournalCoverColorKey;
   coverMediaId?: string; // 可选：自定义上传的纯照片封面
-  passwordHash?: string; // 可选：单本手账访问密码哈希
+  passwordHash?: string; // 可选：单本手账访问密码哈希（同步给伴侣校验）
+  ownerUserId?: string; // 创建者/锁管理者的账号 ID（仅创建者可设置/修改/关闭密码）
+  ownerNickname?: string; // 创建者昵称
+  lockUpdatedAt?: number; // 密码锁状态最后变更时间（用于云端双向权威合并）
   createdAt: number;
 }
 
