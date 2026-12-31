@@ -5,11 +5,13 @@ import {
   Cloud,
   Copy,
   Heart,
+  KeyRound,
   Mail,
   RefreshCw,
   Send,
   Trash2,
   UserCheck,
+  UserX,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -17,9 +19,11 @@ import { ScrapbookCard } from '../components/CuteIcons';
 import { createT } from '../i18n';
 import {
   cancelPartnerInviteCloud,
+  changePasswordCloud,
   checkSyncHealth,
   claimPreLoginLocalRecords,
   DEFAULT_CLOUD_SYNC_URL,
+  deleteAccountCloud,
   fetchCloudOverview,
   invitePartnerCloud,
   LOCAL_CLOUD_SYNC_URL,
@@ -91,6 +95,18 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
   const [syncBusy, setSyncBusy] = useState(false);
   const [confirmUnbindOpen, setConfirmUnbindOpen] = useState(false);
   const [toast, setToast] = useState('');
+
+  // 账号管理状态：修改密码与注销账号
+  const [manageExpanded, setManageExpanded] = useState(false);
+  const [changePwdOpen, setChangePwdOpen] = useState(false);
+  const [oldPwd, setOldPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [confirmNewPwd, setConfirmNewPwd] = useState('');
+  const [manageBusy, setManageBusy] = useState(false);
+  const [manageError, setManageError] = useState('');
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deletePwd, setDeletePwd] = useState('');
+  const [deleteError, setDeleteError] = useState('');
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -436,6 +452,95 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
     }
   };
 
+  const handleChangeAccountPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setManageError('');
+    if (!oldPwd.trim()) {
+      setManageError('请输入原密码');
+      return;
+    }
+    if (newPwd.trim().length < 6) {
+      setManageError('新密码至少 6 位');
+      return;
+    }
+    if (newPwd.trim() !== confirmNewPwd.trim()) {
+      setManageError('两次输入的新密码不一致');
+      return;
+    }
+    if (newPwd.trim() === oldPwd.trim()) {
+      setManageError('新密码不能与原密码相同');
+      return;
+    }
+    setManageBusy(true);
+    try {
+      await changePasswordCloud(serverUrl, token, {
+        currentPassword: oldPwd.trim(),
+        newPassword: newPwd.trim(),
+      });
+      setOldPwd('');
+      setNewPwd('');
+      setConfirmNewPwd('');
+      setChangePwdOpen(false);
+      showToast('账号密码已修改');
+    } catch (err) {
+      setManageError(err instanceof Error ? err.message : '修改密码失败');
+    } finally {
+      setManageBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setDeleteError('');
+    if (!deletePwd.trim()) {
+      setDeleteError('请输入当前账号密码');
+      return;
+    }
+    setManageBusy(true);
+    try {
+      await deleteAccountCloud(serverUrl, token, deletePwd.trim());
+      const deletedUserId = account?.id;
+      const preservedJournals = deletedUserId
+        ? settings.journals.map((j) =>
+            j.ownerUserId === deletedUserId
+              ? { ...j, ownerUserId: 'local_me', ownerNickname: '我' }
+              : j,
+          )
+        : settings.journals;
+      // 仅清除云端登录态与双人同步绑定，本机所有手账、照片、计划与随笔数据均完整保留
+      await settingsRepo.save({
+        journals: preservedJournals,
+        accountSpace: {
+          account: null,
+          partner: null,
+          pendingInvite: null,
+          cloudSync: {
+            serverUrl: serverUrl.trim() || DEFAULT_CLOUD_SYNC_URL,
+            token: undefined,
+            coupleId: null,
+            lastSyncAt: undefined,
+          },
+        },
+      });
+      setIncomingInvites([]);
+      setOutgoingInvite(null);
+      setCoupleId(null);
+      setPendingMediaCount(0);
+      setDeleteAccountOpen(false);
+      setDeletePwd('');
+      setDeleteError('');
+      setManageExpanded(false);
+      setChangePwdOpen(false);
+      showToast('云端账号已注销，本机手账数据均已保留');
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : '注销失败');
+    } finally {
+      setManageBusy(false);
+    }
+  };
+
   return (
     <div className="min-h-dvh pb-14">
       <header className="sticky top-0 z-20 flex items-center justify-between border-b-[1.6px] border-[#DFCAB4] bg-[#FCF5E8]/96 px-4 pb-3 pt-safe backdrop-blur-md">
@@ -502,9 +607,11 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
           {account && token ? (
             <div className="mt-3 space-y-3">
               <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[16px] border-[1.8px] border-[#5A4032] bg-[#FFE38D] text-[18px] font-black text-[#4B362A]">
-                  {account.nickname.slice(0, 1)}
-                </div>
+                <img
+                  src="./icon-192.png"
+                  alt="小小手账"
+                  className="h-12 w-12 shrink-0 rounded-[16px] border-[1.8px] border-[#5A4032] bg-[#FFF8EB] object-cover"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[15.5px] font-black text-[#4B362A]">
                     {account.nickname}
@@ -813,7 +920,120 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
           )}
         </ScrapbookCard>
 
-        {/* 3. 中转服务地址（下拉折叠配置，本地试跑与线上 Cloudflare 一键切换） */}
+        {/* 3. 账号管理（修改密码、注销云端账号，绝不影响本机数据） */}
+        {account && token && (
+          <section className="cookie-card-warm overflow-hidden rounded-[22px]">
+            <button
+              type="button"
+              onClick={() => {
+                setManageExpanded((v) => !v);
+                setManageError('');
+              }}
+              className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[#FFF9EC]"
+            >
+              <span className="text-[13.5px] font-extrabold text-[#4B362A]">
+                账号管理
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 text-[#8A7060] transition-transform duration-200 ${
+                  manageExpanded ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {manageExpanded && (
+              <div className="animate-fade-up space-y-3 border-t border-dashed border-[#EFE5D7] bg-[#FAF4E8]/70 px-4 py-3.5">
+                <div className="rounded-[14px] border border-[#E5D3BE] bg-[#FFFDF9] p-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChangePwdOpen((v) => !v);
+                      setManageError('');
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-between text-left"
+                  >
+                    <span className="inline-flex items-center gap-2 text-[13px] font-extrabold text-[#4B362A]">
+                      <KeyRound className="h-4 w-4 text-[#B87D3B]" />
+                      <span>修改密码</span>
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 text-[#8A7060] transition-transform duration-200 ${
+                        changePwdOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {changePwdOpen && (
+                    <form
+                      onSubmit={handleChangeAccountPassword}
+                      className="mt-3 space-y-2 border-t border-dashed border-[#EFE5D7] pt-3"
+                    >
+                      <input
+                        type="password"
+                        required
+                        value={oldPwd}
+                        onChange={(e) => setOldPwd(e.target.value)}
+                        placeholder="输入原密码"
+                        className="cookie-input w-full rounded-[12px] px-3 py-2 text-[12.5px] font-bold"
+                      />
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={newPwd}
+                        onChange={(e) => setNewPwd(e.target.value)}
+                        placeholder="输入新密码，至少 6 位"
+                        className="cookie-input w-full rounded-[12px] px-3 py-2 text-[12.5px] font-bold"
+                      />
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={confirmNewPwd}
+                        onChange={(e) => setConfirmNewPwd(e.target.value)}
+                        placeholder="再次确认新密码"
+                        className="cookie-input w-full rounded-[12px] px-3 py-2 text-[12.5px] font-bold"
+                      />
+                      {manageError && (
+                        <div className="text-[12px] font-extrabold text-[#C84A3E]">
+                          {manageError}
+                        </div>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={manageBusy}
+                        className="cookie-btn-sm w-full rounded-full bg-[#FFE38D] py-2 text-[12.5px] font-extrabold text-[#4B362A] disabled:opacity-60"
+                      >
+                        {manageBusy ? '正在保存...' : '确认修改密码'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+
+                <div className="space-y-2 rounded-[14px] border border-[#EB9789]/70 bg-[#FDECE8]/65 p-3">
+                  <p className="text-[11.5px] font-bold leading-relaxed text-[#7D5A50]">
+                    账号仅用于绑定双人空间和跨机同步，注销后只清除云端账号与同步绑定，本机手账、照片和计划均完整保留。
+                  </p>
+                  <button
+                    type="button"
+                    disabled={manageBusy}
+                    onClick={() => {
+                      setDeletePwd('');
+                      setDeleteError('');
+                      setDeleteAccountOpen(true);
+                    }}
+                    className="cookie-btn-soft flex w-full items-center justify-center gap-1.5 rounded-full bg-[#FFFDF9] py-2 text-[12.5px] font-extrabold text-[#B84A3E] disabled:opacity-60"
+                  >
+                    <UserX className="h-3.5 w-3.5" />
+                    <span>注销账号</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* 4. 中转服务地址（下拉折叠配置，本地试跑与线上 Cloudflare 一键切换） */}
         <section className="cookie-card-warm overflow-hidden rounded-[22px]">
           <button
             type="button"
@@ -893,6 +1113,63 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
           )}
         </section>
       </div>
+
+      {/* 注销账号确认弹窗 */}
+      {deleteAccountOpen && account && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#33241B]/48 px-6 backdrop-blur-[2px]"
+          onClick={() => {
+            if (!manageBusy) setDeleteAccountOpen(false);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="确认注销账号"
+        >
+          <form
+            onSubmit={handleConfirmDeleteAccount}
+            className="cookie-card animate-fade-up w-full max-w-[330px] rounded-[24px] p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-center text-[16px] font-black text-[#4B362A]">
+              确定注销当前账号吗？
+            </h3>
+            <p className="mt-2 text-[12.5px] font-medium leading-relaxed text-[#7D6658]">
+              注销后将删除云端账号「{account.identifier}」并解除伴侣绑定。本机已保存的所有手账、照片、计划与纪念日均不受影响。
+            </p>
+            <input
+              type="password"
+              required
+              autoFocus
+              value={deletePwd}
+              onChange={(e) => setDeletePwd(e.target.value)}
+              placeholder="请输入当前账号密码确认"
+              className="cookie-input mt-3.5 w-full rounded-[12px] px-3 py-2 text-[13px] font-bold"
+            />
+            {deleteError && (
+              <div className="mt-2 text-[12px] font-extrabold text-[#C84A3E]">
+                {deleteError}
+              </div>
+            )}
+            <div className="mt-4 flex gap-2.5">
+              <button
+                type="button"
+                disabled={manageBusy}
+                onClick={() => setDeleteAccountOpen(false)}
+                className="cookie-btn-soft flex-1 rounded-full bg-[#FFFDF9] py-2 text-[13px] font-extrabold text-[#6B5345]"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={manageBusy}
+                className="cookie-btn-sm flex-1 rounded-full bg-[#FFA495] py-2 text-[13px] font-extrabold text-[#4B362A] disabled:opacity-60"
+              >
+                {manageBusy ? '正在注销...' : '确认注销'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* 删除伴侣确认弹窗 */}
       {confirmUnbindOpen && partner && (

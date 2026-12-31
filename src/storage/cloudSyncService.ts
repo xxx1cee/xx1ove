@@ -195,6 +195,30 @@ export async function unbindPartnerCloud(
   });
 }
 
+export async function changePasswordCloud(
+  serverUrl: string,
+  token: string,
+  payload: { currentPassword: string; newPassword: string },
+): Promise<{ ok: boolean }> {
+  return apiFetch(serverUrl, '/api/auth/change-password', {
+    method: 'POST',
+    token,
+    body: payload,
+  });
+}
+
+export async function deleteAccountCloud(
+  serverUrl: string,
+  token: string,
+  password: string,
+): Promise<{ ok: boolean; deleted?: boolean }> {
+  return apiFetch(serverUrl, '/api/auth/delete-account', {
+    method: 'POST',
+    token,
+    body: { password },
+  });
+}
+
 function uint8ToBase64(bytes: Uint8Array): string {
   let binary = '';
   const step = 0x8000;
