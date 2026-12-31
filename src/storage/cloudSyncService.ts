@@ -214,7 +214,7 @@ function base64ToUint8(b64: string): Uint8Array {
 }
 
 function syncMetaKey(coupleId: string): string {
-  return `xx1ove_sync_state_v2_${coupleId}`;
+  return `xx1ove_sync_state_v3_${coupleId}`;
 }
 
 const PENDING_DELETES_KEY = 'xx1ove_sync_pending_deletes_v1';
@@ -695,12 +695,20 @@ async function executeCoupleRelaySync(
     relayedSet.add(pm.mediaId);
   }
 
-  // 3. 将伴侣发来的文本/记录变更、手账本/纪念日配置与动态合入本机
+  // 3. 将云端变更合入本机（既同步伴侣的新增修改，也支持本账号换新设备/新窗口完整拉回自己的历史手账）
   const prePullSettings = await settingsRepo.get();
   const partnerName = prePullSettings.accountSpace?.partner?.nickname || '伴侣';
+  const ownName = prePullSettings.accountSpace?.account?.nickname || '我';
   let pulledOps = 0;
   for (const op of pullRes.ops) {
-    if (op.senderUserId === myUserId) continue;
+    const isFromMe = op.senderUserId === myUserId;
+    const senderDisplayName = isFromMe ? ownName : partnerName;
+    const opKey = `${op.entityType}:${op.entityId}`;
+    // 若是本设备刚刚推送过完全相同版本的记录，则跳过避免重复写库
+    if (isFromMe && op.action === 'upsert' && pushedVersions[opKey] === op.updatedAt) {
+      continue;
+    }
+
     if (op.entityType === 'event') {
       if (op.action === 'delete') {
         await db.events.delete(op.entityId);
@@ -712,7 +720,7 @@ async function executeCoupleRelaySync(
           local,
           incoming,
           op.senderUserId,
-          partnerName,
+          senderDisplayName,
         );
         await db.events.put(merged);
         pushedVersions[`event:${merged.id}`] = merged.updatedAt;
@@ -729,7 +737,7 @@ async function executeCoupleRelaySync(
           local,
           incoming,
           op.senderUserId,
-          partnerName,
+          senderDisplayName,
         );
         await db.plans.put(merged);
         pushedVersions[`plan:${merged.id}`] = merged.updatedAt;
@@ -746,7 +754,7 @@ async function executeCoupleRelaySync(
           local,
           incoming,
           op.senderUserId,
-          partnerName,
+          senderDisplayName,
         );
         await db.notes.put(merged);
         pushedVersions[`note:${merged.id}`] = merged.updatedAt;
@@ -763,7 +771,7 @@ async function executeCoupleRelaySync(
           local,
           incoming,
           op.senderUserId,
-          partnerName,
+          senderDisplayName,
         );
         await db.letters.put(merged);
         pushedVersions[`letter:${merged.id}`] = merged.updatedAt;
@@ -781,9 +789,10 @@ async function executeCoupleRelaySync(
               : incoming.actorUserId,
           actorNickname:
             !incoming.actorNickname || incoming.actorNickname === '我'
-              ? partnerName
+              ? senderDisplayName
               : incoming.actorNickname,
-          readByMe: false,
+          // 自己以前发出的动态拉回新设备时默认已读，只有伴侣发来的新动态标红点
+          readByMe: isFromMe,
         });
       }
       pushedVersions[`activity:${incoming.id}`] =
@@ -802,7 +811,12 @@ async function executeCoupleRelaySync(
         const localBook = bookMap.get(incBook.id);
         bookMap.set(
           incBook.id,
-          mergeSyncedJournalBook(localBook, incBook, op.senderUserId, partnerName),
+          mergeSyncedJournalBook(
+            localBook,
+            incBook,
+            op.senderUserId,
+            senderDisplayName,
+          ),
         );
       }
       const mergedJournals = Array.from(bookMap.values());

@@ -220,8 +220,8 @@ export function ProfilePage({
                         <Lock className="h-3 w-3 shrink-0 text-[#C87D4B]" />
                       )}
                     </div>
-                    <div className="mt-0.5 flex items-center gap-1 text-[10.5px] font-bold text-[#8A7060]">
-                      <span className="font-journal-num">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10.5px] font-bold text-[#8A7060]">
+                      <span className="shrink-0 whitespace-nowrap font-journal-num">
                         {isSkippedNow
                           ? '已跳过'
                           : isLockedNow
@@ -229,8 +229,8 @@ export function ProfilePage({
                             : `${count} 篇`}
                       </span>
                       {isActive && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FFA495] px-1.5 py-0.2 text-[9px] font-black text-[#4B362A]">
-                          <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                        <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-0.5 rounded-full bg-[#FFA495] px-1.5 py-0.2 text-[9px] font-black text-[#4B362A]">
+                          <Check className="h-2.5 w-2.5 shrink-0" strokeWidth={3} />
                           当前
                         </span>
                       )}
