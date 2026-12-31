@@ -15,6 +15,8 @@ import { ProfilePage } from './pages/ProfilePage';
 import { SettingsPage, type SettingsSubPage } from './pages/SettingsPage';
 import {
   DEFAULT_CLOUD_SYNC_URL,
+  fetchCloudOverview,
+  recordCloudDeletion,
   runCoupleRelaySync,
 } from './storage/cloudSyncService';
 import {
@@ -261,16 +263,65 @@ export function App() {
     const space = latestSettings.accountSpace;
     const cloud = space?.cloudSync;
     const acc = space?.account;
-    if (!cloud?.token || !cloud.coupleId || !acc?.id || !space?.partner) return;
+    if (!cloud?.token || !acc?.id) return;
+    const serverUrl = cloud.serverUrl || DEFAULT_CLOUD_SYNC_URL;
+
+    let coupleId = cloud.coupleId ?? null;
+    let partner = space?.partner ?? null;
+
+    // 若本机尚未拿到 coupleId / partner（例如对方刚刚点击了同意），先自动拉取一次云端账号状态
+    if (!coupleId || !partner) {
+      try {
+        const overview = await fetchCloudOverview(serverUrl, cloud.token);
+        coupleId = overview.user.coupleId ?? null;
+        partner = overview.partner
+          ? {
+              id: overview.partner.id,
+              nickname: overview.partner.nickname,
+              code: overview.partner.code,
+              boundAt: space?.partner?.boundAt ?? Date.now(),
+            }
+          : null;
+        await settingsRepo.save({
+          accountSpace: {
+            ...space,
+            account: {
+              id: overview.user.id,
+              nickname: overview.user.nickname,
+              identifier: overview.user.email,
+              inviteCode: overview.user.inviteCode,
+              loggedInAt: acc.loggedInAt,
+              cloudBacked: true,
+            },
+            partner,
+            pendingInvite:
+              overview.incomingInvites[0] ?? overview.outgoingInvite ?? null,
+            cloudSync: {
+              ...cloud,
+              serverUrl,
+              coupleId,
+            },
+          },
+        });
+      } catch {
+        return;
+      }
+    }
+
+    if (!coupleId || !partner) return;
+
     setSyncBusy(true);
     try {
-      const serverUrl = cloud.serverUrl || DEFAULT_CLOUD_SYNC_URL;
-      await runCoupleRelaySync(serverUrl, cloud.token, cloud.coupleId, acc.id);
+      await runCoupleRelaySync(serverUrl, cloud.token, coupleId, acc.id);
+      const afterSyncSettings = await settingsRepo.get();
       await settingsRepo.save({
         accountSpace: {
-          ...space,
+          ...afterSyncSettings.accountSpace,
           cloudSync: {
-            ...cloud,
+            ...afterSyncSettings.accountSpace?.cloudSync,
+            serverUrl,
+            token: cloud.token,
+            coupleId,
             lastSyncAt: Date.now(),
           },
         },
@@ -292,16 +343,34 @@ export function App() {
     }, 1200);
   }, [triggerCoupleSync]);
 
-  // 已绑定伴侣时，进入 App 时静默拉取一次最新动态
-  const hasPartnerCouple = Boolean(
-    settings.accountSpace?.partner &&
-      settings.accountSpace?.cloudSync?.token &&
-      settings.accountSpace?.cloudSync?.coupleId,
+  // 已登录云端账号时：进入 App、切回窗口以及前台可见每 12 秒静默检查/双向同步，确保对方同意和所有编辑自动到达
+  const hasCloudLogin = Boolean(
+    settings.accountSpace?.account?.id &&
+      settings.accountSpace?.cloudSync?.token,
   );
   useEffect(() => {
-    if (!ready || !hasPartnerCouple) return;
+    if (!ready || !hasCloudLogin) return;
     void triggerCoupleSync();
-  }, [ready, hasPartnerCouple, triggerCoupleSync]);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void triggerCoupleSync();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void triggerCoupleSync();
+      }
+    }, 12000);
+
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      window.clearInterval(intervalId);
+    };
+  }, [ready, hasCloudLogin, triggerCoupleSync]);
 
   const journalEventCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -800,6 +869,8 @@ export function App() {
 
   const handleDeleteEvent = async (eventId: string) => {
     await eventRepo.remove(eventId);
+    recordCloudDeletion('event', eventId);
+    scheduleAutoSync();
     setHistory((prev) =>
       prev.filter((r) => !(r.kind === 'detail' && r.eventId === eventId)),
     );
@@ -819,10 +890,12 @@ export function App() {
       journals: nextJournals,
       activeJournalId: isNew ? book.id : current.activeJournalId,
     });
+    scheduleAutoSync();
   };
 
   const handleDeleteJournalBook = async (journalId: string) => {
     await deleteJournalBook(journalId);
+    scheduleAutoSync();
   };
 
   const activeDetailEvent =
@@ -924,6 +997,8 @@ export function App() {
                     onSaveNote={handleSaveNoteWithMeta}
                     onDeleteNote={async (noteId) => {
                       await noteRepo.remove(noteId);
+                      recordCloudDeletion('note', noteId);
+                      scheduleAutoSync();
                     }}
                     onToggleNoteLike={(note) => toggleLikeOnTarget('note', note.id)}
                     onAddNoteComment={(note, text) =>
@@ -971,6 +1046,8 @@ export function App() {
                     onSavePlan={handleSavePlanWithMeta}
                     onDeletePlan={async (planId) => {
                       await planRepo.remove(planId);
+                      recordCloudDeletion('plan', planId);
+                      scheduleAutoSync();
                     }}
                     onTogglePlanLike={(plan) => toggleLikeOnTarget('plan', plan.id)}
                     onAddPlanComment={(plan, text) =>
@@ -982,6 +1059,8 @@ export function App() {
                     onSaveLetter={handleSaveLetterWithMeta}
                     onDeleteLetter={async (letterId) => {
                       await letterRepo.remove(letterId);
+                      recordCloudDeletion('letter', letterId);
+                      scheduleAutoSync();
                     }}
                     onConvertPlanToEvent={handleConvertPlanToEvent}
                     onOpenConvertedEvent={(eventId) =>
@@ -1023,6 +1102,7 @@ export function App() {
             onClose={() => setBannerModalOpen(false)}
             onSaveSettings={async (patch) => {
               await settingsRepo.save(patch);
+              scheduleAutoSync();
             }}
           />
         )}

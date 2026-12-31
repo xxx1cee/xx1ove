@@ -65,11 +65,12 @@ export function ProfilePage({
 
   const account = settings.accountSpace?.account;
   const partner = settings.accountSpace?.partner;
-  const accountBadge = partner
-    ? `${partner.nickname}`
-    : account
-      ? account.nickname
-      : '';
+  const accountBadge =
+    account && partner
+      ? `${account.nickname} · ${partner.nickname}`
+      : account
+        ? account.nickname
+        : '';
 
   const showToast = (msg: string) => {
     setStatusToast(msg);

@@ -1,7 +1,9 @@
 import type {
+  AnniversaryItem,
   AuthorRef,
   InteractionComment,
   InteractionLike,
+  JournalBook,
   JournalEvent,
   LoveLetter,
   LovePlan,
@@ -9,7 +11,7 @@ import type {
   PartnerInvite,
   QuickNote,
 } from '../types/models';
-import { db } from './db';
+import { db, settingsRepo } from './db';
 import { saveRestoredMediaBlob } from './mediaService';
 
 export const PRODUCTION_CLOUD_SYNC_URL =
@@ -212,29 +214,83 @@ function base64ToUint8(b64: string): Uint8Array {
 }
 
 function syncMetaKey(coupleId: string): string {
-  return `xx1ove_sync_state_${coupleId}`;
+  return `xx1ove_sync_state_v2_${coupleId}`;
+}
+
+const PENDING_DELETES_KEY = 'xx1ove_sync_pending_deletes_v1';
+
+export type SyncDeleteEntityType = 'event' | 'plan' | 'note' | 'letter';
+
+interface PendingDeleteOp {
+  entityType: SyncDeleteEntityType;
+  entityId: string;
+  deletedAt: number;
+}
+
+export function recordCloudDeletion(
+  entityType: SyncDeleteEntityType,
+  entityId: string,
+): void {
+  try {
+    const raw = localStorage.getItem(PENDING_DELETES_KEY);
+    const list: PendingDeleteOp[] = raw ? JSON.parse(raw) : [];
+    const filtered = list.filter(
+      (x) => !(x.entityType === entityType && x.entityId === entityId),
+    );
+    filtered.push({ entityType, entityId, deletedAt: Date.now() });
+    localStorage.setItem(PENDING_DELETES_KEY, JSON.stringify(filtered.slice(-200)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadPendingDeletes(): PendingDeleteOp[] {
+  try {
+    const raw = localStorage.getItem(PENDING_DELETES_KEY);
+    return raw ? (JSON.parse(raw) as PendingDeleteOp[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function clearPendingDeletes(): void {
+  try {
+    localStorage.removeItem(PENDING_DELETES_KEY);
+  } catch {
+    // ignore
+  }
 }
 
 interface LocalSyncCursor {
   lastSeq: number;
-  lastPushAt: number;
+  pushedVersions: Record<string, number>;
+  pushedSharedMetaHash?: string;
   relayedMediaIds: string[];
 }
 
 function loadSyncCursor(coupleId: string): LocalSyncCursor {
   try {
     const raw = localStorage.getItem(syncMetaKey(coupleId));
-    if (!raw) return { lastSeq: 0, lastPushAt: 0, relayedMediaIds: [] };
+    if (!raw) {
+      return { lastSeq: 0, pushedVersions: {}, relayedMediaIds: [] };
+    }
     const parsed = JSON.parse(raw) as Partial<LocalSyncCursor>;
     return {
       lastSeq: typeof parsed.lastSeq === 'number' ? parsed.lastSeq : 0,
-      lastPushAt: typeof parsed.lastPushAt === 'number' ? parsed.lastPushAt : 0,
+      pushedVersions:
+        parsed.pushedVersions && typeof parsed.pushedVersions === 'object'
+          ? parsed.pushedVersions
+          : {},
+      pushedSharedMetaHash:
+        typeof parsed.pushedSharedMetaHash === 'string'
+          ? parsed.pushedSharedMetaHash
+          : undefined,
       relayedMediaIds: Array.isArray(parsed.relayedMediaIds)
         ? parsed.relayedMediaIds
         : [],
     };
   } catch {
-    return { lastSeq: 0, lastPushAt: 0, relayedMediaIds: [] };
+    return { lastSeq: 0, pushedVersions: {}, relayedMediaIds: [] };
   }
 }
 
@@ -245,6 +301,37 @@ function saveSyncCursor(coupleId: string, cursor: LocalSyncCursor): void {
     // ignore storage quota errors
   }
 }
+
+interface SharedCoupleMeta {
+  journals: Array<Omit<JournalBook, 'passwordHash'>>;
+  anniversaries: AnniversaryItem[];
+  loveStartDate?: string;
+  featuredBannerIds?: string[];
+  updatedAt: number;
+}
+
+function buildSharedMetaSignature(meta: Omit<SharedCoupleMeta, 'updatedAt'>): string {
+  return JSON.stringify({
+    journals: meta.journals.map((j) => ({
+      id: j.id,
+      name: j.name,
+      icon: j.icon,
+      coverColor: j.coverColor,
+      coverMediaId: j.coverMediaId ?? null,
+    })),
+    anniversaries: meta.anniversaries.map((a) => ({
+      id: a.id,
+      label: a.label,
+      date: a.date,
+      mode: a.mode,
+      icon: a.icon,
+      color: a.color ?? null,
+    })),
+    loveStartDate: meta.loveStartDate ?? '',
+  });
+}
+
+let inFlightSync: Promise<RelaySyncResult> | null = null;
 
 export interface RelaySyncResult {
   pulledOps: number;
@@ -304,10 +391,10 @@ export function mergeCollaborativeEntity<T extends CollaborativeFields>(
 }
 
 /**
- * 执行一次完整的双人中转双向同步：
- * 1. 拉取伴侣的新增/编辑/删除变更与互动动态
+ * 执行一次完整的双人中转双向同步（带并发去重锁）：
+ * 1. 拉取伴侣的新增/编辑/删除变更、手账本与纪念日配置及互动动态
  * 2. 下载待签收照片并无损存入本机后，立刻发送 ACK 让云端物理删除照片分片（签收即焚）
- * 3. 推送本机最新变更、互动动态与待中转的新照片
+ * 3. 推送本机尚未同步或已更新的所有可见内容、删除操作、手账本/纪念日、互动动态与照片
  */
 export async function runCoupleRelaySync(
   serverUrl: string,
@@ -315,8 +402,28 @@ export async function runCoupleRelaySync(
   coupleId: string,
   myUserId: string,
 ): Promise<RelaySyncResult> {
+  if (inFlightSync) return inFlightSync;
+  const task = executeCoupleRelaySync(serverUrl, token, coupleId, myUserId);
+  inFlightSync = task;
+  try {
+    return await task;
+  } finally {
+    if (inFlightSync === task) {
+      inFlightSync = null;
+    }
+  }
+}
+
+async function executeCoupleRelaySync(
+  serverUrl: string,
+  token: string,
+  coupleId: string,
+  myUserId: string,
+): Promise<RelaySyncResult> {
   const cursor = loadSyncCursor(coupleId);
   const relayedSet = new Set(cursor.relayedMediaIds);
+  const pushedVersions: Record<string, number> = { ...cursor.pushedVersions };
+  let pushedSharedMetaHash = cursor.pushedSharedMetaHash;
 
   // 1. 拉取远端变更与待签收照片列表
   const pullRes = await apiFetch<{
@@ -325,7 +432,13 @@ export async function runCoupleRelaySync(
     ops: Array<{
       seq: number;
       senderUserId: string;
-      entityType: 'event' | 'plan' | 'note' | 'letter' | 'activity';
+      entityType:
+        | 'event'
+        | 'plan'
+        | 'note'
+        | 'letter'
+        | 'activity'
+        | 'shared_meta';
       entityId: string;
       action: 'upsert' | 'delete';
       payload: unknown;
@@ -372,44 +485,56 @@ export async function runCoupleRelaySync(
     relayedSet.add(pm.mediaId);
   }
 
-  // 3. 将伴侣发来的文本/记录变更与动态合入本机（自动合并双方点赞评论）
+  // 3. 将伴侣发来的文本/记录变更、手账本/纪念日配置与动态合入本机
   let pulledOps = 0;
   for (const op of pullRes.ops) {
     if (op.senderUserId === myUserId) continue;
     if (op.entityType === 'event') {
       if (op.action === 'delete') {
         await db.events.delete(op.entityId);
+        delete pushedVersions[`event:${op.entityId}`];
       } else if (op.payload) {
         const incoming = op.payload as JournalEvent;
         const local = await db.events.get(incoming.id);
-        await db.events.put(mergeCollaborativeEntity(local, incoming, op.senderUserId));
+        const merged = mergeCollaborativeEntity(local, incoming, op.senderUserId);
+        await db.events.put(merged);
+        pushedVersions[`event:${merged.id}`] = merged.updatedAt;
       }
       pulledOps += 1;
     } else if (op.entityType === 'plan') {
       if (op.action === 'delete') {
         await db.plans.delete(op.entityId);
+        delete pushedVersions[`plan:${op.entityId}`];
       } else if (op.payload) {
         const incoming = op.payload as LovePlan;
         const local = await db.plans.get(incoming.id);
-        await db.plans.put(mergeCollaborativeEntity(local, incoming, op.senderUserId));
+        const merged = mergeCollaborativeEntity(local, incoming, op.senderUserId);
+        await db.plans.put(merged);
+        pushedVersions[`plan:${merged.id}`] = merged.updatedAt;
       }
       pulledOps += 1;
     } else if (op.entityType === 'note') {
       if (op.action === 'delete') {
         await db.notes.delete(op.entityId);
+        delete pushedVersions[`note:${op.entityId}`];
       } else if (op.payload) {
         const incoming = op.payload as QuickNote;
         const local = await db.notes.get(incoming.id);
-        await db.notes.put(mergeCollaborativeEntity(local, incoming, op.senderUserId));
+        const merged = mergeCollaborativeEntity(local, incoming, op.senderUserId);
+        await db.notes.put(merged);
+        pushedVersions[`note:${merged.id}`] = merged.updatedAt;
       }
       pulledOps += 1;
     } else if (op.entityType === 'letter') {
       if (op.action === 'delete') {
         await db.letters.delete(op.entityId);
+        delete pushedVersions[`letter:${op.entityId}`];
       } else if (op.payload) {
         const incoming = op.payload as LoveLetter;
         const local = await db.letters.get(incoming.id);
-        await db.letters.put(mergeCollaborativeEntity(local, incoming, op.senderUserId));
+        const merged = mergeCollaborativeEntity(local, incoming, op.senderUserId);
+        await db.letters.put(merged);
+        pushedVersions[`letter:${merged.id}`] = merged.updatedAt;
       }
       pulledOps += 1;
     } else if (op.entityType === 'activity' && op.payload) {
@@ -421,94 +546,216 @@ export async function runCoupleRelaySync(
           readByMe: false,
         });
       }
+      pushedVersions[`activity:${incoming.id}`] =
+        incoming.updatedAt ?? incoming.createdAt;
+      pulledOps += 1;
+    } else if (op.entityType === 'shared_meta' && op.payload) {
+      const incoming = op.payload as SharedCoupleMeta;
+      const currentSettings = await settingsRepo.get();
+
+      // 合并手账本列表：保留每本本地密码锁，合入伴侣新建/改名的手账本
+      const bookMap = new Map<string, JournalBook>();
+      for (const j of currentSettings.journals) {
+        bookMap.set(j.id, j);
+      }
+      for (const incBook of incoming.journals ?? []) {
+        const localBook = bookMap.get(incBook.id);
+        bookMap.set(incBook.id, {
+          ...incBook,
+          passwordHash: localBook?.passwordHash,
+        });
+      }
+      const mergedJournals = Array.from(bookMap.values());
+
+      // 合并纪念日与倒数日（按 id 去重合集，不覆盖清空本地已有条目）
+      const annMap = new Map<string, AnniversaryItem>();
+      for (const a of currentSettings.anniversaries) {
+        annMap.set(a.id, a);
+      }
+      for (const incAnn of incoming.anniversaries ?? []) {
+        annMap.set(incAnn.id, incAnn);
+      }
+      const mergedAnns = Array.from(annMap.values());
+
+      const hadNoAnns = currentSettings.anniversaries.length === 0;
+      const nextFeaturedIds =
+        hadNoAnns && (incoming.featuredBannerIds?.length ?? 0) > 0
+          ? incoming.featuredBannerIds
+          : hadNoAnns && mergedAnns.length > 0
+            ? [mergedAnns[0].id]
+            : currentSettings.featuredBannerIds;
+
+      const updatedSettings = await settingsRepo.save({
+        journals: mergedJournals,
+        anniversaries: mergedAnns,
+        loveStartDate:
+          hadNoAnns && incoming.loveStartDate
+            ? incoming.loveStartDate
+            : currentSettings.loveStartDate,
+        featuredBannerIds: nextFeaturedIds,
+        featuredBannerId: nextFeaturedIds?.[0],
+      });
+
+      pushedSharedMetaHash = buildSharedMetaSignature({
+        journals: updatedSettings.journals.map(({ passwordHash: _p, ...rest }) => rest),
+        anniversaries: updatedSettings.anniversaries,
+        loveStartDate: updatedSettings.loveStartDate,
+        featuredBannerIds: updatedSettings.featuredBannerIds,
+      });
       pulledOps += 1;
     }
   }
 
-  // 4. 收集本机新增/修改的记录与动态并推送至中转站（跳过内置演示数据）
-  const pushThreshold = cursor.lastPushAt;
+  // 4. 收集本机所有未推送或已修改的记录、手账本/纪念日、删除记录与动态推送至中转站
   const now = Date.now();
-  const [events, plans, notes, letters, activities] = await Promise.all([
-    db.events.toArray(),
-    db.plans.toArray(),
-    db.notes.toArray(),
-    db.letters.toArray(),
-    db.activities.toArray(),
-  ]);
+  const [events, plans, notes, letters, activities, latestSettings] =
+    await Promise.all([
+      db.events.toArray(),
+      db.plans.toArray(),
+      db.notes.toArray(),
+      db.letters.toArray(),
+      db.activities.toArray(),
+      settingsRepo.get(),
+    ]);
 
   const opsToPush: Array<{
-    entityType: 'event' | 'plan' | 'note' | 'letter' | 'activity';
+    entityType:
+      | 'event'
+      | 'plan'
+      | 'note'
+      | 'letter'
+      | 'activity'
+      | 'shared_meta';
     entityId: string;
-    action: 'upsert';
-    payload: unknown;
+    action: 'upsert' | 'delete';
+    payload?: unknown;
     updatedAt: number;
   }> = [];
   const referencedMediaToSend = new Set<string>();
 
   for (const ev of events) {
-    if (ev.isDemo) continue;
-    if ((ev.updatedAt ?? 0) > pushThreshold) {
+    const key = `event:${ev.id}`;
+    const ver = ev.updatedAt ?? ev.createdAt ?? now;
+    if (pushedVersions[key] !== ver) {
       opsToPush.push({
         entityType: 'event',
         entityId: ev.id,
         action: 'upsert',
         payload: ev,
-        updatedAt: ev.updatedAt,
+        updatedAt: ver,
       });
+      pushedVersions[key] = ver;
       if (ev.coverMediaId) referencedMediaToSend.add(ev.coverMediaId);
       for (const mid of ev.mediaIds) referencedMediaToSend.add(mid);
     }
   }
   for (const p of plans) {
-    if (p.isDemo) continue;
-    if ((p.updatedAt ?? 0) > pushThreshold) {
+    const key = `plan:${p.id}`;
+    const ver = p.updatedAt ?? p.createdAt ?? now;
+    if (pushedVersions[key] !== ver) {
       opsToPush.push({
         entityType: 'plan',
         entityId: p.id,
         action: 'upsert',
         payload: p,
-        updatedAt: p.updatedAt,
+        updatedAt: ver,
       });
+      pushedVersions[key] = ver;
       for (const it of p.items) {
         if (it.photoMediaId) referencedMediaToSend.add(it.photoMediaId);
       }
     }
   }
   for (const n of notes) {
-    if (n.isDemo) continue;
-    if ((n.updatedAt ?? 0) > pushThreshold) {
+    const key = `note:${n.id}`;
+    const ver = n.updatedAt ?? n.createdAt ?? now;
+    if (pushedVersions[key] !== ver) {
       opsToPush.push({
         entityType: 'note',
         entityId: n.id,
         action: 'upsert',
         payload: n,
-        updatedAt: n.updatedAt,
+        updatedAt: ver,
       });
+      pushedVersions[key] = ver;
       if (n.photoMediaId) referencedMediaToSend.add(n.photoMediaId);
     }
   }
   for (const l of letters) {
-    if (l.isDemo) continue;
-    if ((l.updatedAt ?? 0) > pushThreshold) {
+    const key = `letter:${l.id}`;
+    const ver = l.updatedAt ?? l.createdAt ?? now;
+    if (pushedVersions[key] !== ver) {
       opsToPush.push({
         entityType: 'letter',
         entityId: l.id,
         action: 'upsert',
         payload: l,
-        updatedAt: l.updatedAt,
+        updatedAt: ver,
       });
+      pushedVersions[key] = ver;
     }
   }
   for (const act of activities) {
-    if (act.actorUserId === myUserId && (act.updatedAt ?? act.createdAt) > pushThreshold) {
+    const key = `activity:${act.id}`;
+    const ver = act.updatedAt ?? act.createdAt;
+    if (
+      (act.actorUserId === myUserId || act.actorUserId === 'local_me') &&
+      pushedVersions[key] !== ver
+    ) {
       opsToPush.push({
         entityType: 'activity',
         entityId: act.id,
         action: 'upsert',
-        payload: act,
-        updatedAt: act.updatedAt ?? act.createdAt,
+        payload: {
+          ...act,
+          actorUserId: myUserId,
+          actorNickname:
+            latestSettings.accountSpace?.account?.nickname || act.actorNickname,
+        },
+        updatedAt: ver,
       });
+      pushedVersions[key] = ver;
     }
+  }
+
+  // 同步多手账本列表、自定义封面与纪念日配置
+  const sharedMetaPayload: SharedCoupleMeta = {
+    journals: latestSettings.journals.map(({ passwordHash: _p, ...rest }) => rest),
+    anniversaries: latestSettings.anniversaries,
+    loveStartDate: latestSettings.loveStartDate,
+    featuredBannerIds: latestSettings.featuredBannerIds,
+    updatedAt: now,
+  };
+  const nextSharedHash = buildSharedMetaSignature(sharedMetaPayload);
+  const hasMeaningfulSharedMeta =
+    sharedMetaPayload.anniversaries.length > 0 ||
+    sharedMetaPayload.journals.length > 1 ||
+    sharedMetaPayload.journals.some((j) => Boolean(j.coverMediaId)) ||
+    Boolean(pushedSharedMetaHash);
+  if (hasMeaningfulSharedMeta && nextSharedHash !== pushedSharedMetaHash) {
+    opsToPush.push({
+      entityType: 'shared_meta',
+      entityId: 'couple_shared_meta',
+      action: 'upsert',
+      payload: sharedMetaPayload,
+      updatedAt: now,
+    });
+    for (const j of sharedMetaPayload.journals) {
+      if (j.coverMediaId) referencedMediaToSend.add(j.coverMediaId);
+    }
+    pushedSharedMetaHash = nextSharedHash;
+  }
+
+  // 推送待同步的删除记录
+  const pendingDeletes = loadPendingDeletes();
+  for (const del of pendingDeletes) {
+    opsToPush.push({
+      entityType: del.entityType,
+      entityId: del.entityId,
+      action: 'delete',
+      updatedAt: del.deletedAt,
+    });
+    delete pushedVersions[`${del.entityType}:${del.entityId}`];
   }
 
   let sentMedia = 0;
@@ -553,11 +800,15 @@ export async function runCoupleRelaySync(
       body: { ops: opsToPush },
     });
     finalSeq = Math.max(finalSeq, pushRes.latestSeq);
+    if (pendingDeletes.length > 0) {
+      clearPendingDeletes();
+    }
   }
 
   saveSyncCursor(coupleId, {
     lastSeq: finalSeq,
-    lastPushAt: now,
+    pushedVersions,
+    pushedSharedMetaHash,
     relayedMediaIds: Array.from(relayedSet),
   });
 

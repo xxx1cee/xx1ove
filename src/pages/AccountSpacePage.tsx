@@ -146,8 +146,26 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
       await checkSyncHealth(serverUrl);
       setServerHealth('online');
       if (token) {
+        const hadPartnerBefore = Boolean(partner && coupleId);
         const overview = await fetchCloudOverview(serverUrl, token);
         await applyCloudOverview(overview, token);
+        // 若刚刚检测到伴侣已同意绑定，立即自动执行一次完整双向同步
+        if (!hadPartnerBefore && overview.partner && overview.user.coupleId) {
+          try {
+            const syncRes = await runCoupleRelaySync(
+              serverUrl,
+              token,
+              overview.user.coupleId,
+              overview.user.id,
+            );
+            showToast(
+              `伴侣已绑定，已同步 ${syncRes.pushedOps + syncRes.pulledOps} 条记录`,
+            );
+            return;
+          } catch {
+            // 忽略首次静默同步异常
+          }
+        }
         if (!silent) showToast('状态已更新');
       } else if (!silent) {
         showToast('中转服务已连通');
