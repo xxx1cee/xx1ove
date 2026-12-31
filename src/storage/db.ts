@@ -1,7 +1,10 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   AnniversaryColorKey,
+  AppLanguage,
   AppSettings,
+  FontFamilyMode,
+  FontScaleMode,
   JournalBook,
   JournalCoverColorKey,
   JournalEvent,
@@ -11,6 +14,8 @@ import type {
   MediaAsset,
   PhotoQualityMode,
   QuickNote,
+  StickerStyle,
+  ThemeMode,
 } from '../types/models';
 import {
   deriveAnniversaryPaletteFromHex,
@@ -203,6 +208,16 @@ export const DEFAULT_SETTINGS: AppSettings = {
   journals: [DEFAULT_JOURNAL_BOOK],
   activeJournalId: DEFAULT_JOURNAL_ID,
   photoQuality: 'balanced',
+  themeMode: 'light',
+  stickerStyle: 'washi',
+  fontFamily: 'system',
+  fontScale: 'md',
+  language: 'zh-CN',
+  accountSpace: {
+    account: null,
+    partner: null,
+    pendingInvite: null,
+  },
   hasSeededDemo: false,
 };
 
@@ -274,6 +289,7 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
       icon: VALID_JOURNAL_ICONS.includes(j.icon) ? j.icon : 'bear',
       coverColor: validColor,
       coverMediaId: j.coverMediaId || undefined,
+      passwordHash: j.passwordHash || undefined,
       createdAt: typeof j.createdAt === 'number' ? j.createdAt : 0,
     };
   });
@@ -288,6 +304,32 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
       ? raw.photoQuality
       : 'balanced';
 
+  const validThemeMode: ThemeMode =
+    raw.themeMode === 'dark' || raw.themeMode === 'system' || raw.themeMode === 'light'
+      ? raw.themeMode
+      : 'light';
+
+  const validStickerStyle: StickerStyle =
+    raw.stickerStyle === 'minimal' ||
+    raw.stickerStyle === 'none' ||
+    raw.stickerStyle === 'washi'
+      ? raw.stickerStyle
+      : 'washi';
+
+  const validFontFamily: FontFamilyMode =
+    raw.fontFamily === 'rounded' ||
+    raw.fontFamily === 'serif' ||
+    raw.fontFamily === 'system'
+      ? raw.fontFamily
+      : 'system';
+
+  const validFontScale: FontScaleMode =
+    raw.fontScale === 'sm' || raw.fontScale === 'lg' || raw.fontScale === 'md'
+      ? raw.fontScale
+      : 'md';
+
+  const validLanguage: AppLanguage = 'zh-CN';
+
   return {
     ...DEFAULT_SETTINGS,
     ...raw,
@@ -299,6 +341,16 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
     journals,
     activeJournalId: activeJournal.id,
     photoQuality: validPhotoQuality,
+    themeMode: validThemeMode,
+    stickerStyle: validStickerStyle,
+    fontFamily: validFontFamily,
+    fontScale: validFontScale,
+    language: validLanguage,
+    accountSpace: {
+      account: raw.accountSpace?.account ?? null,
+      partner: raw.accountSpace?.partner ?? null,
+      pendingInvite: raw.accountSpace?.pendingInvite ?? null,
+    },
   };
 }
 

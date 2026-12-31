@@ -510,7 +510,11 @@ export function EventDetailPage({
         <PhotoLightbox
           mediaIds={allMediaIds}
           currentIndex={lightboxIndex}
+          titles={allMediaIds.map(() => event.title)}
           captions={allMediaIds.map((mid) => photoNotes[mid] ?? '')}
+          dates={allMediaIds.map(() =>
+            formatFullDateRange(event.startDate, event.endDate),
+          )}
           onIndexChange={setLightboxIndex}
           onClose={() => setLightboxIndex(null)}
         />

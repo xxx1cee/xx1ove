@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   BookHeart,
   Camera,
   Check,
@@ -53,6 +54,7 @@ interface PlansPageProps {
   onDeleteLetter: (letterId: string) => Promise<void>;
   onConvertPlanToEvent: (plan: LovePlan) => void;
   onOpenConvertedEvent: (eventId: string) => void;
+  onBack?: () => void;
 }
 
 const EXPECTATION_OPTIONS: Array<{
@@ -94,6 +96,7 @@ export function PlansPage({
   onDeleteLetter,
   onConvertPlanToEvent,
   onOpenConvertedEvent,
+  onBack,
 }: PlansPageProps) {
   const [subMode, setSubMode] = useState<PlansSubMode>('plans');
   const [letterEditorOpen, setLetterEditorOpen] = useState(false);
@@ -316,30 +319,48 @@ export function PlansPage({
   return (
     <div className="min-h-dvh pb-28">
       {/* 顶部标题 + 倾斜大数字统计 + 约定计划 / 时光信箱 双子页切页 */}
-      <header className="px-4 pb-3 pt-safe">
+      <header
+        className={`px-4 pb-3 pt-safe ${
+          onBack
+            ? 'sticky top-0 z-20 border-b-[1.5px] border-[#DFCAB4] bg-[#FCF5E8]/96 backdrop-blur-md'
+            : ''
+        }`}
+      >
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-baseline gap-2.5">
-            <div>
-              <h1 className="text-[19px] font-black tracking-tight text-[#4B362A]">
-                {subMode === 'plans' ? '约定与计划' : '时光信箱'}
-              </h1>
-              <CuteWaveUnderline
-                color={subMode === 'plans' ? '#FFD86B' : '#FF9A8B'}
-                className="mt-0.5 h-[6px] w-16"
-              />
-            </div>
-
-            <div className="flex items-baseline gap-1 text-[12.5px] font-extrabold text-[#6E5647]">
-              <span>共</span>
-              <span
-                className={`${
-                  subMode === 'plans' ? 'journal-tilt-num-butter' : 'journal-tilt-num'
-                } text-[22px]`}
+          <div className="flex items-center gap-2">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="返回上一页"
+                className="cookie-btn-sm flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-full bg-[#FFFDF9] text-[#4B362A]"
               >
+                <ArrowLeft className="h-4 w-4" strokeWidth={2.6} />
+              </button>
+            )}
+            <div className="flex items-baseline gap-2.5">
+              <div>
+                <h1 className="text-[19px] font-black tracking-tight text-[#4B362A]">
+                  {subMode === 'plans' ? '约定与计划' : '时光信箱'}
+                </h1>
+                <CuteWaveUnderline
+                  color={subMode === 'plans' ? '#FFD86B' : '#FF9A8B'}
+                  className="mt-0.5 h-[6px] w-16"
+                />
+              </div>
+
+              <div className="flex items-baseline gap-1 text-[12.5px] font-extrabold text-[#6E5647]">
+                <span>共</span>
+                <span
+                  className={`${
+                    subMode === 'plans' ? 'journal-tilt-num-butter' : 'journal-tilt-num'
+                  } text-[22px]`}
+                >
                 {subMode === 'plans' ? plans.length : letters.length}
               </span>
               <span>{subMode === 'plans' ? '份计划' : '封信'}</span>
             </div>
+          </div>
           </div>
 
           {subMode === 'plans' ? (

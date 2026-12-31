@@ -1,16 +1,18 @@
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BannerAnniversaryModal } from './components/BannerAnniversaryModal';
 import { BottomNav } from './components/BottomNav';
+import { JournalLockOverlay } from './components/JournalLockOverlay';
+import { AccountSpacePage } from './pages/AccountSpacePage';
 import { CalendarPage } from './pages/CalendarPage';
 import { EventDetailPage } from './pages/EventDetailPage';
 import { EventEditorPage } from './pages/EventEditorPage';
 import { EventsPage } from './pages/EventsPage';
 import { PlansPage } from './pages/PlansPage';
 import { ProfilePage } from './pages/ProfilePage';
-import { SettingsPage } from './pages/SettingsPage';
+import { SettingsPage, type SettingsSubPage } from './pages/SettingsPage';
 import {
   db,
   DEFAULT_JOURNAL_BOOK,
@@ -37,31 +39,59 @@ import type {
 import { getTodayStr } from './utils/dateUtils';
 import { buildEventDraftFromPlan } from './utils/planToEvent';
 
-type OverlayRoute =
-  | { kind: 'none' }
-  | { kind: 'settings' }
-  | { kind: 'detail'; eventId: string; returnTab: ActiveTab }
+type NavRoute =
+  | { kind: 'tab'; tab: ActiveTab }
+  | { kind: 'detail'; eventId: string }
   | {
       kind: 'editor';
       draft: EventDraft;
       isEditing: boolean;
-      returnTab: ActiveTab;
       fromPlanTitle?: string;
-    };
+    }
+  | { kind: 'settings'; subPage: SettingsSubPage }
+  | { kind: 'account' };
 
 export function App() {
   const [ready, setReady] = useState(false);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('events');
-  const [overlay, setOverlay] = useState<OverlayRoute>({ kind: 'none' });
+  const [route, setRoute] = useState<NavRoute>({ kind: 'tab', tab: 'events' });
+  const [history, setHistory] = useState<NavRoute[]>([]);
   const [bannerModalOpen, setBannerModalOpen] = useState(false);
   const [calendarFocusDate, setCalendarFocusDate] = useState<string | null>(null);
   const [focusPlanId, setFocusPlanId] = useState<string | null>(null);
+  const [unlockedJournalIds, setUnlockedJournalIds] = useState<Record<string, boolean>>({});
 
-  const navStateRef = useRef({ activeTab, overlay, bannerModalOpen });
-  navStateRef.current = { activeTab, overlay, bannerModalOpen };
   const editorBackHandlerRef = useRef<(() => void) | null>(null);
+  const navStateRef = useRef({ route, history, bannerModalOpen });
+  navStateRef.current = { route, history, bannerModalOpen };
 
-  // 安卓物理/侧滑返回键原生支持：优先收起弹窗、返回上一页、回到手账首页，最后再退出 App
+  const pushRoute = useCallback((next: NavRoute) => {
+    const curr = navStateRef.current.route;
+    setHistory((prev) => [...prev.slice(-29), curr]);
+    setRoute(next);
+  }, []);
+
+  const popRoute = useCallback(() => {
+    const prevStack = navStateRef.current.history;
+    if (prevStack.length === 0) {
+      const curr = navStateRef.current.route;
+      if (curr.kind === 'settings' || curr.kind === 'account') {
+        setRoute({ kind: 'tab', tab: 'profile' });
+      } else if (curr.kind !== 'tab') {
+        setRoute({ kind: 'tab', tab: 'events' });
+      }
+      return;
+    }
+    const previous = prevStack[prevStack.length - 1];
+    setHistory(prevStack.slice(0, -1));
+    setRoute(previous);
+  }, []);
+
+  const selectBottomTab = useCallback((tab: ActiveTab) => {
+    setHistory([]);
+    setRoute({ kind: 'tab', tab });
+  }, []);
+
+  // 安卓物理/侧滑返回键原生支持：沿用底层通用历史栈逐层返回
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     const listenerPromise = CapApp.addListener('backButton', () => {
@@ -70,33 +100,16 @@ export function App() {
         setBannerModalOpen(false);
         return;
       }
-      if (curr.overlay.kind === 'editor') {
-        if (editorBackHandlerRef.current) {
-          editorBackHandlerRef.current();
-          return;
-        }
-        if (curr.overlay.isEditing && curr.overlay.draft.id) {
-          setOverlay({
-            kind: 'detail',
-            eventId: curr.overlay.draft.id,
-            returnTab: curr.overlay.returnTab,
-          });
-        } else {
-          setOverlay({ kind: 'none' });
-        }
+      if (curr.route.kind === 'editor' && editorBackHandlerRef.current) {
+        editorBackHandlerRef.current();
         return;
       }
-      if (curr.overlay.kind === 'settings') {
-        setOverlay({ kind: 'none' });
+      if (curr.history.length > 0 || curr.route.kind !== 'tab') {
+        popRoute();
         return;
       }
-      if (curr.overlay.kind === 'detail') {
-        setActiveTab(curr.overlay.returnTab);
-        setOverlay({ kind: 'none' });
-        return;
-      }
-      if (curr.activeTab !== 'events') {
-        setActiveTab('events');
+      if (curr.route.tab !== 'events') {
+        selectBottomTab('events');
         return;
       }
       CapApp.exitApp();
@@ -104,7 +117,7 @@ export function App() {
     return () => {
       listenerPromise.then((handle) => handle.remove());
     };
-  }, []);
+  }, [popRoute, selectBottomTab]);
 
   useEffect(() => {
     let active = true;
@@ -147,6 +160,42 @@ export function App() {
     DEFAULT_SETTINGS,
   );
 
+  // 将外观深浅色、贴纸风格、字体与字号实时同步到根元素
+  useEffect(() => {
+    const root = document.documentElement;
+    const mode = settings.themeMode ?? 'light';
+    const applyTheme = () => {
+      const resolved =
+        mode === 'system'
+          ? window.matchMedia?.('(prefers-color-scheme: dark)').matches
+            ? 'dark'
+            : 'light'
+          : mode;
+      root.setAttribute('data-theme', resolved);
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) {
+        themeMeta.setAttribute('content', resolved === 'dark' ? '#1D1714' : '#FCF5E8');
+      }
+    };
+
+    applyTheme();
+    root.setAttribute('data-sticker', settings.stickerStyle ?? 'washi');
+    root.setAttribute('data-font', settings.fontFamily ?? 'system');
+    root.setAttribute('data-font-scale', settings.fontScale ?? 'md');
+
+    if (mode === 'system' && typeof window.matchMedia === 'function') {
+      const mql = window.matchMedia('(prefers-color-scheme: dark)');
+      const onChange = () => applyTheme();
+      mql.addEventListener('change', onChange);
+      return () => mql.removeEventListener('change', onChange);
+    }
+  }, [
+    settings.themeMode,
+    settings.stickerStyle,
+    settings.fontFamily,
+    settings.fontScale,
+  ]);
+
   const activeJournal = useMemo(
     () =>
       settings.journals.find((j) => j.id === settings.activeJournalId) ??
@@ -155,7 +204,10 @@ export function App() {
     [settings.journals, settings.activeJournalId],
   );
 
-  // 按当前激活的手账本过滤事件与计划（手账、日历、计划全站同步切换）
+  const isActiveJournalLocked = Boolean(
+    activeJournal.passwordHash && !unlockedJournalIds[activeJournal.id],
+  );
+
   const activeEvents = useMemo(
     () => allEvents.filter((e) => resolveJournalId(e.journalId) === activeJournal.id),
     [allEvents, activeJournal.id],
@@ -196,10 +248,9 @@ export function App() {
 
   const openNewEventEditor = (dateStr?: string) => {
     const d = dateStr || getTodayStr();
-    setOverlay({
+    pushRoute({
       kind: 'editor',
       isEditing: false,
-      returnTab: activeTab,
       draft: {
         journalId: activeJournal.id,
         title: '',
@@ -215,11 +266,10 @@ export function App() {
     });
   };
 
-  const openEditEvent = (event: JournalEvent, returnTab: ActiveTab) => {
-    setOverlay({
+  const openEditEvent = (event: JournalEvent) => {
+    pushRoute({
       kind: 'editor',
       isEditing: true,
-      returnTab,
       draft: {
         id: event.id,
         journalId: resolveJournalId(event.journalId),
@@ -245,10 +295,9 @@ export function App() {
       ...latestPlan,
       journalId: resolveJournalId(latestPlan.journalId),
     });
-    setOverlay({
+    pushRoute({
       kind: 'editor',
       isEditing: false,
-      returnTab: 'events',
       fromPlanTitle: latestPlan.title,
       draft,
     });
@@ -280,16 +329,23 @@ export function App() {
       }
     }
 
-    setActiveTab('events');
-    setOverlay({ kind: 'detail', eventId: toSave.id, returnTab: 'events' });
+    // 保存编辑后直接替换当前编辑路由为详情页，保证返回栈不会又退回编辑器
+    setRoute({ kind: 'detail', eventId: toSave.id });
+    setHistory((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && last.kind === 'detail' && last.eventId === toSave.id) {
+        return prev.slice(0, -1);
+      }
+      return prev;
+    });
   };
 
   const handleDeleteEvent = async (eventId: string) => {
     await eventRepo.remove(eventId);
-    if (overlay.kind === 'detail') {
-      setActiveTab(overlay.returnTab);
-    }
-    setOverlay({ kind: 'none' });
+    setHistory((prev) =>
+      prev.filter((r) => !(r.kind === 'detail' && r.eventId === eventId)),
+    );
+    popRoute();
   };
 
   const handleSwitchJournal = async (journalId: string) => {
@@ -312,9 +368,12 @@ export function App() {
   };
 
   const activeDetailEvent =
-    overlay.kind === 'detail'
-      ? allEvents.find((e) => e.id === overlay.eventId)
+    route.kind === 'detail'
+      ? allEvents.find((e) => e.id === route.eventId)
       : undefined;
+
+  const canGoBackOnTab = route.kind === 'tab' && history.length > 0;
+  const activeTab: ActiveTab = route.kind === 'tab' ? route.tab : 'events';
 
   return (
     <div className="min-h-dvh w-full sm:flex sm:justify-center sm:py-4">
@@ -323,149 +382,169 @@ export function App() {
           <div className="flex min-h-dvh items-center justify-center text-[13px] text-[#8C7B70]">
             正在打开奶油手账本…
           </div>
-        ) : overlay.kind === 'detail' && activeDetailEvent ? (
+        ) : route.kind === 'detail' && activeDetailEvent ? (
           <EventDetailPage
             event={activeDetailEvent}
-            onBack={() => {
-              setActiveTab(overlay.returnTab);
-              setOverlay({ kind: 'none' });
-            }}
-            onEdit={(ev) => openEditEvent(ev, overlay.returnTab)}
+            onBack={popRoute}
+            onEdit={(ev) => openEditEvent(ev)}
             onUpdateEvent={async (updated) => {
               await eventRepo.save(updated);
             }}
             onDelete={handleDeleteEvent}
             onJumpToCalendar={(dateStr) => {
               setCalendarFocusDate(dateStr);
-              setActiveTab('calendar');
-              setOverlay({ kind: 'none' });
+              pushRoute({ kind: 'tab', tab: 'calendar' });
             }}
             onJumpToPlan={(planId) => {
               setFocusPlanId(planId);
-              setActiveTab('plans');
-              setOverlay({ kind: 'none' });
+              pushRoute({ kind: 'tab', tab: 'plans' });
             }}
           />
-        ) : overlay.kind === 'settings' ? (
-          <SettingsPage
-            settings={settings}
-            onBack={() => setOverlay({ kind: 'none' })}
-            onOpenBannerManager={() => setBannerModalOpen(true)}
-          />
-        ) : overlay.kind === 'editor' ? (
+        ) : route.kind === 'editor' ? (
           <EventEditorPage
-            initialDraft={overlay.draft}
-            isEditing={overlay.isEditing}
-            fromPlanTitle={overlay.fromPlanTitle}
+            initialDraft={route.draft}
+            isEditing={route.isEditing}
+            fromPlanTitle={route.fromPlanTitle}
             registerBackHandler={(fn) => {
               editorBackHandlerRef.current = fn;
             }}
-            onCancel={() => {
-              if (overlay.isEditing && overlay.draft.id) {
-                setOverlay({
-                  kind: 'detail',
-                  eventId: overlay.draft.id,
-                  returnTab: overlay.returnTab,
-                });
-              } else {
-                setOverlay({ kind: 'none' });
-              }
-            }}
+            onCancel={popRoute}
             onSave={handleSaveEvent}
+          />
+        ) : route.kind === 'account' ? (
+          <AccountSpacePage settings={settings} onBack={popRoute} />
+        ) : route.kind === 'settings' ? (
+          <SettingsPage
+            subPage={route.subPage}
+            settings={settings}
+            hasDemoItems={hasDemoItems}
+            onNavigateSubPage={(sub) => pushRoute({ kind: 'settings', subPage: sub })}
+            onBack={popRoute}
+            onLockJournalNow={(jid) =>
+              setUnlockedJournalIds((prev) => {
+                const copy = { ...prev };
+                delete copy[jid];
+                return copy;
+              })
+            }
           />
         ) : (
           <>
-            {activeTab === 'events' && (
-              <EventsPage
-                events={activeEvents}
-                notes={activeNotes}
-                settings={settings}
-                activeJournal={activeJournal}
-                journalEventCounts={journalEventCounts}
-                onSelectEvent={(eventId) =>
-                  setOverlay({ kind: 'detail', eventId, returnTab: 'events' })
+            {activeTab !== 'profile' && isActiveJournalLocked ? (
+              <JournalLockOverlay
+                book={activeJournal}
+                otherBooks={settings.journals.filter((j) => j.id !== activeJournal.id)}
+                onUnlocked={(jid) =>
+                  setUnlockedJournalIds((prev) => ({ ...prev, [jid]: true }))
                 }
-                onCreateEvent={() => openNewEventEditor()}
-                onSaveNote={async (note) => {
-                  await noteRepo.save({
-                    ...note,
-                    journalId: resolveJournalId(note.journalId ?? activeJournal.id),
-                  });
-                }}
-                onDeleteNote={async (noteId) => {
-                  await noteRepo.remove(noteId);
-                }}
-                onOpenBannerManager={() => setBannerModalOpen(true)}
                 onSwitchJournal={handleSwitchJournal}
-                onSwitchToProfile={() => setActiveTab('profile')}
               />
+            ) : (
+              <>
+                {activeTab === 'events' && (
+                  <EventsPage
+                    events={activeEvents}
+                    notes={activeNotes}
+                    settings={settings}
+                    activeJournal={activeJournal}
+                    journalEventCounts={journalEventCounts}
+                    onBack={canGoBackOnTab ? popRoute : undefined}
+                    onSelectEvent={(eventId) =>
+                      pushRoute({ kind: 'detail', eventId })
+                    }
+                    onCreateEvent={() => openNewEventEditor()}
+                    onSaveNote={async (note) => {
+                      await noteRepo.save({
+                        ...note,
+                        journalId: resolveJournalId(
+                          note.journalId ?? activeJournal.id,
+                        ),
+                      });
+                    }}
+                    onDeleteNote={async (noteId) => {
+                      await noteRepo.remove(noteId);
+                    }}
+                    onOpenBannerManager={() => setBannerModalOpen(true)}
+                    onSwitchJournal={handleSwitchJournal}
+                    onSwitchToProfile={() => pushRoute({ kind: 'tab', tab: 'profile' })}
+                  />
+                )}
+
+                {activeTab === 'calendar' && (
+                  <CalendarPage
+                    events={activeEvents}
+                    settings={settings}
+                    activeJournal={activeJournal}
+                    journalEventCounts={journalEventCounts}
+                    focusDate={calendarFocusDate}
+                    onConsumeFocusDate={() => setCalendarFocusDate(null)}
+                    onBack={canGoBackOnTab ? popRoute : undefined}
+                    onOpenEventDetail={(eventId) =>
+                      pushRoute({ kind: 'detail', eventId })
+                    }
+                    onCreateEventForDate={(dateStr) => openNewEventEditor(dateStr)}
+                    onSwitchJournal={handleSwitchJournal}
+                    onSwitchToProfile={() => pushRoute({ kind: 'tab', tab: 'profile' })}
+                  />
+                )}
+
+                {activeTab === 'plans' && (
+                  <PlansPage
+                    plans={activePlans}
+                    letters={activeLetters}
+                    activeJournalId={activeJournal.id}
+                    focusPlanId={focusPlanId}
+                    onConsumeFocusPlanId={() => setFocusPlanId(null)}
+                    onBack={canGoBackOnTab ? popRoute : undefined}
+                    onSavePlan={async (plan) => {
+                      await planRepo.save({
+                        ...plan,
+                        journalId: resolveJournalId(
+                          plan.journalId ?? activeJournal.id,
+                        ),
+                      });
+                    }}
+                    onDeletePlan={async (planId) => {
+                      await planRepo.remove(planId);
+                    }}
+                    onSaveLetter={async (letter) => {
+                      await letterRepo.save({
+                        ...letter,
+                        journalId: resolveJournalId(
+                          letter.journalId ?? activeJournal.id,
+                        ),
+                      });
+                    }}
+                    onDeleteLetter={async (letterId) => {
+                      await letterRepo.remove(letterId);
+                    }}
+                    onConvertPlanToEvent={handleConvertPlanToEvent}
+                    onOpenConvertedEvent={(eventId) =>
+                      pushRoute({ kind: 'detail', eventId })
+                    }
+                  />
+                )}
+
+                {activeTab === 'profile' && (
+                  <ProfilePage
+                    settings={settings}
+                    activeJournal={activeJournal}
+                    eventsCount={activeEvents.length}
+                    plansCount={activePlans.length}
+                    journalEventCounts={journalEventCounts}
+                    onSwitchJournal={handleSwitchJournal}
+                    onSaveJournalBook={handleSaveJournalBook}
+                    onDeleteJournalBook={handleDeleteJournalBook}
+                    onOpenAccountSpace={() => pushRoute({ kind: 'account' })}
+                    onOpenSettings={() =>
+                      pushRoute({ kind: 'settings', subPage: 'root' })
+                    }
+                  />
+                )}
+              </>
             )}
 
-            {activeTab === 'calendar' && (
-              <CalendarPage
-                events={activeEvents}
-                settings={settings}
-                activeJournal={activeJournal}
-                journalEventCounts={journalEventCounts}
-                focusDate={calendarFocusDate}
-                onConsumeFocusDate={() => setCalendarFocusDate(null)}
-                onOpenEventDetail={(eventId) =>
-                  setOverlay({ kind: 'detail', eventId, returnTab: 'calendar' })
-                }
-                onCreateEventForDate={(dateStr) => openNewEventEditor(dateStr)}
-                onSwitchJournal={handleSwitchJournal}
-                onSwitchToProfile={() => setActiveTab('profile')}
-              />
-            )}
-
-            {activeTab === 'plans' && (
-              <PlansPage
-                plans={activePlans}
-                letters={activeLetters}
-                activeJournalId={activeJournal.id}
-                focusPlanId={focusPlanId}
-                onConsumeFocusPlanId={() => setFocusPlanId(null)}
-                onSavePlan={async (plan) => {
-                  await planRepo.save({
-                    ...plan,
-                    journalId: resolveJournalId(plan.journalId ?? activeJournal.id),
-                  });
-                }}
-                onDeletePlan={async (planId) => {
-                  await planRepo.remove(planId);
-                }}
-                onSaveLetter={async (letter) => {
-                  await letterRepo.save({
-                    ...letter,
-                    journalId: resolveJournalId(letter.journalId ?? activeJournal.id),
-                  });
-                }}
-                onDeleteLetter={async (letterId) => {
-                  await letterRepo.remove(letterId);
-                }}
-                onConvertPlanToEvent={handleConvertPlanToEvent}
-                onOpenConvertedEvent={(eventId) =>
-                  setOverlay({ kind: 'detail', eventId, returnTab: 'plans' })
-                }
-              />
-            )}
-
-            {activeTab === 'profile' && (
-              <ProfilePage
-                settings={settings}
-                activeJournal={activeJournal}
-                eventsCount={activeEvents.length}
-                plansCount={activePlans.length}
-                journalEventCounts={journalEventCounts}
-                hasDemoItems={hasDemoItems}
-                onSwitchJournal={handleSwitchJournal}
-                onSaveJournalBook={handleSaveJournalBook}
-                onDeleteJournalBook={handleDeleteJournalBook}
-                onOpenSettings={() => setOverlay({ kind: 'settings' })}
-              />
-            )}
-
-            <BottomNav activeTab={activeTab} onChange={setActiveTab} />
+            <BottomNav activeTab={activeTab} onChange={selectBottomTab} />
           </>
         )}
 

@@ -349,3 +349,219 @@
     transition: none !important;
   }
 }
+
+/* =========================================================
+   字体样式切换（默认与系统一致 / 圆润手账 / 优雅宋体）
+   ========================================================= */
+html[data-font='system'],
+html[data-font='system'] body {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+}
+
+html[data-font='rounded'],
+html[data-font='rounded'] body {
+  font-family: 'Hiragino Maru Gothic ProN', 'PingFang SC', 'YouYuan', 'Microsoft YaHei UI', 'Noto Sans SC', sans-serif;
+  letter-spacing: 0.015em;
+}
+
+html[data-font='serif'],
+html[data-font='serif'] body {
+  font-family: 'Songti SC', 'Noto Serif SC', 'STSong', 'Source Han Serif SC', Georgia, serif;
+}
+
+/* 字体大小档位（偏小 / 标准 / 偏大） */
+html[data-font-scale='sm'] {
+  font-size: 14.5px;
+}
+html[data-font-scale='md'] {
+  font-size: 16px;
+}
+html[data-font-scale='lg'] {
+  font-size: 17.5px;
+}
+
+html[data-font-scale='sm'] .text-\[13\.5px\] { font-size: 12.5px; }
+html[data-font-scale='sm'] .text-\[14px\] { font-size: 13px; }
+html[data-font-scale='sm'] .text-\[14\.5px\] { font-size: 13.5px; }
+html[data-font-scale='sm'] .text-\[16px\] { font-size: 14.5px; }
+html[data-font-scale='sm'] .text-\[19px\] { font-size: 17.5px; }
+
+html[data-font-scale='lg'] .text-\[12px\] { font-size: 13.5px; }
+html[data-font-scale='lg'] .text-\[12\.5px\] { font-size: 14px; }
+html[data-font-scale='lg'] .text-\[13px\] { font-size: 14.5px; }
+html[data-font-scale='lg'] .text-\[13\.5px\] { font-size: 15px; }
+html[data-font-scale='lg'] .text-\[14px\] { font-size: 15.5px; }
+html[data-font-scale='lg'] .text-\[14\.5px\] { font-size: 16px; }
+html[data-font-scale='lg'] .text-\[16px\] { font-size: 17.5px; }
+html[data-font-scale='lg'] .text-\[19px\] { font-size: 21px; }
+
+/* =========================================================
+   贴纸风格切换（纸胶带 / 柔和纯色 / 关闭贴纸）
+   ========================================================= */
+html[data-sticker='minimal'] .washi-peach {
+  background: rgba(255, 165, 150, 0.78);
+}
+html[data-sticker='minimal'] .washi-sky {
+  background: rgba(154, 206, 242, 0.8);
+}
+html[data-sticker='minimal'] .washi-butter {
+  background: rgba(248, 214, 114, 0.82);
+}
+html[data-sticker='none'] .washi-tape {
+  display: none !important;
+}
+
+/* =========================================================
+   深色模式：夜读可可拿铁奶油风（柔和护眼，保留原图色彩）
+   ========================================================= */
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-canvas: #1D1714;
+  --bg-desktop: #130F0D;
+  --bg-card: #2A221D;
+  --bg-subtle: #241C18;
+  --ink: #F5E9D9;
+  --ink-soft: #E5D4C1;
+  --ink-secondary: #CDB8A4;
+  --ink-muted: #A99380;
+  --frame-caramel: #5C493C;
+  --frame-caramel-deep: #735B4C;
+  --biscuit-shadow: #120D0B;
+}
+
+html[data-theme='dark'] .cream-paper {
+  background-color: #1D1714;
+  background-image: radial-gradient(rgba(232, 207, 180, 0.1) 1.2px, transparent 1.2px);
+}
+
+html[data-theme='dark'] .cookie-shell {
+  border-color: #4D3D32;
+  box-shadow: 0 10px 0 #100C0A, 0 22px 44px rgba(0, 0, 0, 0.45);
+}
+
+html[data-theme='dark'] .cookie-card,
+html[data-theme='dark'] .cookie-card-warm,
+html[data-theme='dark'] .scrapbook-frame-stitch,
+html[data-theme='dark'] .scrapbook-frame-scallop,
+html[data-theme='dark'] .scrapbook-frame-corners {
+  background-color: #2A221D;
+  border-color: #5C493C;
+  box-shadow: 0 4px 0 #15100D, 0 10px 22px rgba(0, 0, 0, 0.28);
+}
+
+html[data-theme='dark'] .scrapbook-frame-double {
+  background-color: #312721;
+  border-color: #665143;
+  box-shadow: 0 4px 0 #15100D, 0 10px 22px rgba(0, 0, 0, 0.28);
+}
+
+html[data-theme='dark'] .float-shadow {
+  box-shadow: 0 4px 0 #120D0A, 0 12px 26px rgba(0, 0, 0, 0.42);
+}
+
+html[data-theme='dark'] .cookie-input {
+  background-color: #231C17;
+  border-color: #5D4A3D;
+  color: #F5E9D9;
+}
+
+html[data-theme='dark'] .cookie-btn,
+html[data-theme='dark'] .cookie-btn-sm {
+  border-color: #8A6D58;
+  box-shadow: 0 2.5px 0 #120D0A;
+}
+
+html[data-theme='dark'] .cookie-btn-soft {
+  border-color: #5E4B3E;
+  box-shadow: 0 2px 0 #140F0C;
+}
+
+html[data-theme='dark'] .bg-\[\#FFFDF9\],
+html[data-theme='dark'] .bg-\[\#FFFDF9\]\/96,
+html[data-theme='dark'] .bg-\[\#FFFDF9\]\/95,
+html[data-theme='dark'] .bg-\[\#FFFDF9\]\/92,
+html[data-theme='dark'] .bg-\[\#FFFDF9\]\/90,
+html[data-theme='dark'] .bg-\[\#FFFDF9\]\/85 {
+  background-color: #2B221D;
+}
+
+html[data-theme='dark'] .bg-\[\#FCF5E8\],
+html[data-theme='dark'] .bg-\[\#FCF5E8\]\/96 {
+  background-color: #1D1714;
+}
+
+html[data-theme='dark'] .bg-\[\#FFF9EC\],
+html[data-theme='dark'] .bg-\[\#FAF4E8\],
+html[data-theme='dark'] .bg-\[\#FAF4E8\]\/80,
+html[data-theme='dark'] .bg-\[\#FAF4E8\]\/70,
+html[data-theme='dark'] .bg-\[\#FAF2E5\],
+html[data-theme='dark'] .bg-\[\#FAF1E4\],
+html[data-theme='dark'] .bg-\[\#F5EBDC\],
+html[data-theme='dark'] .bg-\[\#FCF8F1\]\/80 {
+  background-color: #241D18;
+}
+
+html[data-theme='dark'] .hover\:bg-\[\#FFF9EC\]:hover,
+html[data-theme='dark'] .hover\:bg-\[\#FAF1E4\]:hover {
+  background-color: #332922;
+}
+
+html[data-theme='dark'] .text-\[\#4B362A\],
+html[data-theme='dark'] .text-\[\#5A4032\],
+html[data-theme='dark'] .text-\[\#5B4539\] {
+  color: #F5E9D9;
+}
+
+html[data-theme='dark'] .text-\[\#6B5345\],
+html[data-theme='dark'] .text-\[\#6E5647\],
+html[data-theme='dark'] .text-\[\#70584A\],
+html[data-theme='dark'] .text-\[\#755B4C\],
+html[data-theme='dark'] .text-\[\#7A6152\],
+html[data-theme='dark'] .text-\[\#7D6658\] {
+  color: #D2BFA9;
+}
+
+html[data-theme='dark'] .text-\[\#8A7060\],
+html[data-theme='dark'] .text-\[\#8A6D5B\],
+html[data-theme='dark'] .text-\[\#937B6C\],
+html[data-theme='dark'] .text-\[\#9A8170\],
+html[data-theme='dark'] .text-\[\#9B8577\] {
+  color: #AC9783;
+}
+
+/* 明亮糖果色高亮按钮在深色模式下依然保持深可可字确保高对比度 */
+html[data-theme='dark'] .bg-\[\#FFA495\],
+html[data-theme='dark'] .bg-\[\#FFE38D\],
+html[data-theme='dark'] .bg-\[\#FFE89E\],
+html[data-theme='dark'] .bg-\[\#FFF4C9\],
+html[data-theme='dark'] .bg-\[\#FFF4CC\],
+html[data-theme='dark'] .bg-\[\#FFF4D6\],
+html[data-theme='dark'] .bg-\[\#FFECC7\],
+html[data-theme='dark'] .bg-\[\#DFF3E2\],
+html[data-theme='dark'] .bg-\[\#FDECE8\] {
+  color: #3D2B20;
+}
+html[data-theme='dark'] .bg-\[\#FFA495\] *,
+html[data-theme='dark'] .bg-\[\#FFE38D\] *,
+html[data-theme='dark'] .bg-\[\#FFE89E\] *,
+html[data-theme='dark'] .bg-\[\#FFF4C9\] *,
+html[data-theme='dark'] .bg-\[\#FFF4CC\] *,
+html[data-theme='dark'] .bg-\[\#DFF3E2\] * {
+  color: #3D2B20;
+}
+
+html[data-theme='dark'] .border-\[\#DFCAB4\],
+html[data-theme='dark'] .border-\[\#E5D3BE\],
+html[data-theme='dark'] .border-\[\#E6D6C2\],
+html[data-theme='dark'] .border-\[\#E4D4C0\],
+html[data-theme='dark'] .border-\[\#DEC9B3\],
+html[data-theme='dark'] .border-\[\#CDB7A0\],
+html[data-theme='dark'] .border-\[\#C9AE93\],
+html[data-theme='dark'] .border-\[\#C5A98D\] {
+  border-color: #544237;
+}
+
+html[data-theme='dark'] .divide-\[\#EFE5D7\] > :not(:last-child) {
+  border-color: #3D3028;
+}
+

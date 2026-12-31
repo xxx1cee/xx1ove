@@ -1,6 +1,40 @@
 export type ActiveTab = 'events' | 'calendar' | 'plans' | 'profile';
 
 export type PhotoQualityMode = 'balanced' | 'original' | 'compact';
+export type ThemeMode = 'light' | 'dark' | 'system';
+export type StickerStyle = 'washi' | 'minimal' | 'none';
+export type FontFamilyMode = 'system' | 'rounded' | 'serif';
+export type FontScaleMode = 'sm' | 'md' | 'lg';
+export type AppLanguage = 'zh-CN';
+
+export interface LocalAccountProfile {
+  id: string;
+  nickname: string;
+  identifier: string; // 邮箱或自定义账号标识
+  inviteCode: string; // 本机专属邀请码
+  loggedInAt: number;
+}
+
+export interface PartnerInvite {
+  id: string;
+  direction: 'outgoing' | 'incoming';
+  targetNickname: string;
+  targetCode: string;
+  createdAt: number;
+}
+
+export interface PartnerBinding {
+  id: string;
+  nickname: string;
+  code: string;
+  boundAt: number;
+}
+
+export interface AccountSpaceState {
+  account?: LocalAccountProfile | null;
+  partner?: PartnerBinding | null;
+  pendingInvite?: PartnerInvite | null;
+}
 
 export type ExpectationStatus = 'exceeded' | 'met' | 'regret';
 export type AnniversaryMode = 'memorial' | 'countdown';
@@ -43,6 +77,7 @@ export interface JournalBook {
   icon: JournalIconKey;
   coverColor: JournalCoverColorKey;
   coverMediaId?: string; // 可选：自定义上传的纯照片封面
+  passwordHash?: string; // 可选：单本手账访问密码哈希
   createdAt: number;
 }
 
@@ -170,5 +205,11 @@ export interface AppSettings {
   journals: JournalBook[];
   activeJournalId: string;
   photoQuality?: PhotoQualityMode;
+  themeMode?: ThemeMode;
+  stickerStyle?: StickerStyle;
+  fontFamily?: FontFamilyMode;
+  fontScale?: FontScaleMode;
+  language?: AppLanguage;
+  accountSpace?: AccountSpaceState;
   hasSeededDemo: boolean;
 }

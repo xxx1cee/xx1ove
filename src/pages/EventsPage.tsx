@@ -1,4 +1,4 @@
-import { Heart, Images, MapPin, Plus } from 'lucide-react';
+import { ArrowLeft, Heart, Images, MapPin, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AnniversaryBadgeIcon,
@@ -40,6 +40,7 @@ interface EventsPageProps {
   onOpenBannerManager: () => void;
   onSwitchJournal: (journalId: string) => Promise<void>;
   onSwitchToProfile: () => void;
+  onBack?: () => void;
 }
 
 export function EventsPage({
@@ -55,6 +56,7 @@ export function EventsPage({
   onOpenBannerManager,
   onSwitchJournal,
   onSwitchToProfile,
+  onBack,
 }: EventsPageProps) {
   const [subMode, setSubMode] = useState<EventsSubMode>('events');
   const [noteComposerOpen, setNoteComposerOpen] = useState(false);
@@ -192,31 +194,43 @@ export function EventsPage({
     <div className="min-h-dvh pb-32">
       {/* 顶部栏：左上角纪念日同色胶囊 + （多手账本时）右上角展开式手账本快切下拉 */}
       <header className="flex items-center justify-between gap-2 px-4 pb-2 pt-safe">
-        <button
-          type="button"
-          onClick={onOpenBannerManager}
-          aria-label="点击管理或切换顶部纪念日与倒数日"
-          style={{
-            backgroundColor: featuredBanner.colorPreset.bg,
-            borderColor: featuredBanner.colorPreset.border,
-            boxShadow: `0 2.5px 0 ${featuredBanner.colorPreset.shadow}`,
-          }}
-          className="inline-flex min-h-[34px] min-w-0 cursor-pointer items-center gap-1.5 rounded-full border-[1.7px] px-3 py-1 text-[11.5px] font-extrabold text-[#4B362A] transition active:translate-y-0.5"
-        >
-          <AnniversaryBadgeIcon icon={featuredBanner.icon} size={17} />
-          <span className="truncate">{featuredBanner.prefix}</span>
-          {!featuredBanner.isToday && (
-            <>
-              <span
-                className="font-journal-num text-[14px] font-black"
-                style={{ color: featuredBanner.colorPreset.text }}
-              >
-                {featuredBanner.days}
-              </span>
-              <span className="shrink-0">{featuredBanner.suffix}</span>
-            </>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="返回上一页"
+              className="cookie-btn-sm flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-full bg-[#FFFDF9] text-[#4B362A]"
+            >
+              <ArrowLeft className="h-4 w-4" strokeWidth={2.6} />
+            </button>
           )}
-        </button>
+          <button
+            type="button"
+            onClick={onOpenBannerManager}
+            aria-label="点击管理或切换顶部纪念日与倒数日"
+            style={{
+              backgroundColor: featuredBanner.colorPreset.bg,
+              borderColor: featuredBanner.colorPreset.border,
+              boxShadow: `0 2.5px 0 ${featuredBanner.colorPreset.shadow}`,
+            }}
+            className="inline-flex min-h-[34px] min-w-0 cursor-pointer items-center gap-1.5 rounded-full border-[1.7px] px-3 py-1 text-[11.5px] font-extrabold text-[#4B362A] transition active:translate-y-0.5"
+          >
+            <AnniversaryBadgeIcon icon={featuredBanner.icon} size={17} />
+            <span className="truncate">{featuredBanner.prefix}</span>
+            {!featuredBanner.isToday && (
+              <>
+                <span
+                  className="font-journal-num text-[14px] font-black"
+                  style={{ color: featuredBanner.colorPreset.text }}
+                >
+                  {featuredBanner.days}
+                </span>
+                <span className="shrink-0">{featuredBanner.suffix}</span>
+              </>
+            )}
+          </button>
+        </div>
 
         <JournalSwitcherPill
           journals={settings.journals}

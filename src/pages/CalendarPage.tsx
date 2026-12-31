@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   ArrowRight,
   ChevronDown,
   ChevronLeft,
@@ -44,6 +45,7 @@ interface CalendarPageProps {
   onCreateEventForDate: (dateStr: string) => void;
   onSwitchJournal: (journalId: string) => Promise<void>;
   onSwitchToProfile: () => void;
+  onBack?: () => void;
 }
 
 const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
@@ -63,6 +65,7 @@ export function CalendarPage({
   onCreateEventForDate,
   onSwitchJournal,
   onSwitchToProfile,
+  onBack,
 }: CalendarPageProps) {
   const todayStr = getTodayStr();
   const [todayYear, todayMonth] = todayStr.split('-').map(Number);
@@ -222,9 +225,25 @@ export function CalendarPage({
   return (
     <div className="flex flex-1 flex-col pb-[86px]">
       {/* 顶部标题 + 倾斜描边艺术大数字“本月有 X 段记录”（精简无多余解说） */}
-      <header className="px-4 pb-2.5 pt-safe">
+      <header
+        className={`px-4 pb-2.5 pt-safe ${
+          onBack
+            ? 'sticky top-0 z-20 border-b-[1.5px] border-[#DFCAB4] bg-[#FCF5E8]/96 backdrop-blur-md'
+            : ''
+        }`}
+      >
         <div className="flex items-start justify-between gap-2">
-          <div>
+          <div className="flex items-center gap-2">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="返回上一页"
+                className="cookie-btn-sm flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-full bg-[#FFFDF9] text-[#4B362A]"
+              >
+                <ArrowLeft className="h-4 w-4" strokeWidth={2.6} />
+              </button>
+            )}
             <div className="flex items-baseline gap-2.5">
               <div>
                 <h1 className="text-[19px] font-black tracking-tight text-[#4B362A]">
