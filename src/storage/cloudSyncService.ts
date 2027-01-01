@@ -14,7 +14,8 @@ import type {
 import { db, settingsRepo } from './db';
 import { saveRestoredMediaBlob } from './mediaService';
 
-export const PRODUCTION_CLOUD_SYNC_URL =
+export const PRODUCTION_CLOUD_SYNC_URL = 'https://sync.xx1ove.dpdns.org';
+export const LEGACY_WORKERS_DEV_URL =
   'https://xx1ove-cloud-sync.xx1ove-cloud-sync.workers.dev';
 export const LOCAL_CLOUD_SYNC_URL = 'http://127.0.0.1:8787';
 
@@ -93,7 +94,7 @@ async function apiFetch<T>(
 export async function checkSyncHealth(serverUrl: string): Promise<{
   ok: boolean;
   service: string;
-  emailProvider: 'brevo' | 'resend' | 'dev_preview';
+  emailProvider: 'google' | 'brevo' | 'resend' | 'dev_preview';
 }> {
   return apiFetch(serverUrl, '/api/health');
 }
@@ -103,7 +104,7 @@ export async function sendEmailCode(
   email: string,
 ): Promise<{
   ok: boolean;
-  provider: 'brevo' | 'resend' | 'dev_preview';
+  provider: 'google' | 'brevo' | 'resend' | 'dev_preview';
   devCode?: string;
 }> {
   return apiFetch(serverUrl, '/api/auth/send-code', {

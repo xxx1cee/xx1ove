@@ -437,6 +437,14 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
       ? raw.language
       : 'zh-CN';
 
+  const rawCloudSync = raw.accountSpace?.cloudSync ?? null;
+  const normalizedCloudSync =
+    rawCloudSync &&
+    rawCloudSync.serverUrl?.trim().replace(/\/+$/, '') ===
+      'https://xx1ove-cloud-sync.xx1ove-cloud-sync.workers.dev'
+      ? { ...rawCloudSync, serverUrl: 'https://sync.xx1ove.dpdns.org' }
+      : rawCloudSync;
+
   return {
     ...DEFAULT_SETTINGS,
     ...raw,
@@ -458,7 +466,7 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
       account: raw.accountSpace?.account ?? null,
       partner: raw.accountSpace?.partner ?? null,
       pendingInvite: raw.accountSpace?.pendingInvite ?? null,
-      cloudSync: raw.accountSpace?.cloudSync ?? null,
+      cloudSync: normalizedCloudSync,
     },
   };
 }

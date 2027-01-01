@@ -1080,7 +1080,7 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
                 type="url"
                 value={serverUrl}
                 onChange={(e) => setServerUrl(e.target.value)}
-                placeholder="https://xx1ove-cloud-sync.xx1ove-cloud-sync.workers.dev"
+                placeholder="https://sync.xx1ove.dpdns.org"
                 className="cookie-input w-full rounded-[12px] px-3 py-2 font-journal-num text-[12px] font-bold"
               />
               <button
