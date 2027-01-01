@@ -24,7 +24,7 @@ export const DEFAULT_CLOUD_SYNC_URL =
   viteEnv?.VITE_SYNC_SERVER_URL?.trim() ||
   PRODUCTION_CLOUD_SYNC_URL;
 
-const CHUNK_BYTE_SIZE = 480 * 1024; // 480 KB/片，base64 后约 640 KB，远低于 D1 单行 2 MB 限制
+const CHUNK_BYTE_SIZE = 750 * 1024; // 750 KB/片，base64 后约 1.0 MB，绝大多数照片 1 片传完且安全低于 D1 单行 2 MB 上限
 
 export interface CloudUserInfo {
   id: string;
@@ -62,6 +62,7 @@ async function apiFetch<T>(
     method?: string;
     token?: string;
     body?: unknown;
+    timeoutMs?: number;
   } = {},
 ): Promise<T> {
   const base = normalizeUrl(serverUrl);
@@ -73,15 +74,29 @@ async function apiFetch<T>(
     headers.Authorization = `Bearer ${options.token}`;
   }
 
+  const controller =
+    typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutMs = options.timeoutMs ?? 18_000;
+  const timer =
+    controller && timeoutMs > 0
+      ? window.setTimeout(() => controller.abort(), timeoutMs)
+      : null;
+
   let res: Response;
   try {
     res = await fetch(`${base}${path}`, {
       method: options.method ?? 'GET',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller?.signal,
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('中转服务响应超时，请稍后重试');
+    }
     throw new Error('无法连接到中转服务，请确认服务地址或网络已连通');
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
   }
 
   const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -250,7 +265,8 @@ function base64ToUint8(b64: string): Uint8Array {
 }
 
 function syncMetaKey(coupleId: string): string {
-  return `xx1ove_sync_state_v4_${coupleId}`;
+  // v5 升级为单轮不跳号双向交换游标，旧版设备首次同步自动从 seq=0 幂等补齐所有遗漏记录
+  return `xx1ove_sync_state_v5_${coupleId}`;
 }
 
 const PENDING_DELETES_KEY = 'xx1ove_sync_pending_deletes_v1';
@@ -455,12 +471,20 @@ export function mergeSyncedJournalBook(
 }
 
 let inFlightSync: Promise<RelaySyncResult> | null = null;
+let queuedSyncArgs: {
+  serverUrl: string;
+  token: string;
+  coupleId: string;
+  myUserId: string;
+} | null = null;
 
 export interface RelaySyncResult {
   pulledOps: number;
   pushedOps: number;
   receivedMedia: number;
   sentMedia: number;
+  failedMedia?: number;
+  elapsedMs?: number;
 }
 
 type CollaborativeFields = {
@@ -638,11 +662,29 @@ export function mergeCollaborativeEntity<T extends CollaborativeFields>(
   };
 }
 
+async function runWithConcurrency<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return;
+  let nextIdx = 0;
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  await Promise.all(
+    Array.from({ length: limit }, async () => {
+      while (true) {
+        const idx = nextIdx++;
+        if (idx >= items.length) break;
+        await worker(items[idx]);
+      }
+    }),
+  );
+}
+
 /**
- * 执行一次完整的双人中转双向同步（带并发去重锁）：
- * 1. 拉取伴侣的新增/编辑/删除变更、手账本与纪念日配置及互动动态
- * 2. 下载待签收照片并无损存入本机后，立刻发送 ACK 让云端物理删除照片分片（签收即焚）
- * 3. 推送本机尚未同步或已更新的所有可见内容、删除操作、手账本/纪念日、互动动态与照片
+ * 执行一次完整的双人中转双向同步（带并发排队补跑，绝不丢弃同步期间的新建保存）：
+ * 1. 先通过单次 POST /api/sync/exchange 完成「文字/记录/点赞/评论/手账本/纪念日」双向合并（不跳号、1 次往返即到达）
+ * 2. 再以 3 路并发下载待签收照片并批量签收即焚，同时以 3 路并发上传本机新照片（单张失败不阻塞文字与其他照片）
  */
 export async function runCoupleRelaySync(
   serverUrl: string,
@@ -650,16 +692,87 @@ export async function runCoupleRelaySync(
   coupleId: string,
   myUserId: string,
 ): Promise<RelaySyncResult> {
-  if (inFlightSync) return inFlightSync;
-  const task = executeCoupleRelaySync(serverUrl, token, coupleId, myUserId);
+  if (inFlightSync) {
+    // 同步进行中又触发了新保存/新同步：记录补跑请求，等本轮结束立即自动补发
+    queuedSyncArgs = { serverUrl, token, coupleId, myUserId };
+    return inFlightSync;
+  }
+
+  const runLoop = async (): Promise<RelaySyncResult> => {
+    let currentArgs = { serverUrl, token, coupleId, myUserId };
+    let total: RelaySyncResult = {
+      pulledOps: 0,
+      pushedOps: 0,
+      receivedMedia: 0,
+      sentMedia: 0,
+      failedMedia: 0,
+      elapsedMs: 0,
+    };
+    const startedAt = Date.now();
+
+    for (let pass = 0; pass < 3; pass++) {
+      queuedSyncArgs = null;
+      const r = await executeCoupleRelaySync(
+        currentArgs.serverUrl,
+        currentArgs.token,
+        currentArgs.coupleId,
+        currentArgs.myUserId,
+      );
+      total = {
+        pulledOps: total.pulledOps + r.pulledOps,
+        pushedOps: total.pushedOps + r.pushedOps,
+        receivedMedia: total.receivedMedia + r.receivedMedia,
+        sentMedia: total.sentMedia + r.sentMedia,
+        failedMedia: (total.failedMedia ?? 0) + (r.failedMedia ?? 0),
+        elapsedMs: Date.now() - startedAt,
+      };
+      if (!queuedSyncArgs) break;
+      currentArgs = queuedSyncArgs;
+    }
+    return total;
+  };
+
+  const task = runLoop();
   inFlightSync = task;
   try {
     return await task;
   } finally {
     if (inFlightSync === task) {
       inFlightSync = null;
+      queuedSyncArgs = null;
     }
   }
+}
+
+interface SyncExchangeOp {
+  seq: number;
+  senderUserId: string;
+  entityType:
+    | 'event'
+    | 'plan'
+    | 'note'
+    | 'letter'
+    | 'activity'
+    | 'shared_meta';
+  entityId: string;
+  action: 'upsert' | 'delete';
+  payload: unknown;
+  updatedAt: number;
+}
+
+interface SyncPendingMedia {
+  mediaId: string;
+  mimeType: string;
+  totalChunks: number;
+}
+
+interface SyncExchangeResponse {
+  ok: boolean;
+  inserted: number;
+  latestSeq: number;
+  hasMore?: boolean;
+  ops: SyncExchangeOp[];
+  pendingMedia: SyncPendingMedia[];
 }
 
 async function executeCoupleRelaySync(
@@ -668,81 +781,230 @@ async function executeCoupleRelaySync(
   coupleId: string,
   myUserId: string,
 ): Promise<RelaySyncResult> {
+  const startedAt = Date.now();
   const cursor = loadSyncCursor(coupleId);
   const relayedSet = new Set(cursor.relayedMediaIds);
   const pushedVersions: Record<string, number> = { ...cursor.pushedVersions };
   let pushedSharedMetaHash = cursor.pushedSharedMetaHash;
 
-  // 1. 拉取远端变更与待签收照片列表
-  const pullRes = await apiFetch<{
-    ok: boolean;
-    latestSeq: number;
-    ops: Array<{
-      seq: number;
-      senderUserId: string;
-      entityType:
-        | 'event'
-        | 'plan'
-        | 'note'
-        | 'letter'
-        | 'activity'
-        | 'shared_meta';
-      entityId: string;
-      action: 'upsert' | 'delete';
-      payload: unknown;
-      updatedAt: number;
-    }>;
-    pendingMedia: Array<{
-      mediaId: string;
-      mimeType: string;
-      totalChunks: number;
-    }>;
-  }>(serverUrl, `/api/sync/pull?sinceSeq=${cursor.lastSeq}`, { token });
+  // 1. 先在本地快速收集所有新增/编辑/删除操作与需要补传的照片 ID（0 网络耗时）
+  const now = Date.now();
+  const [events, plans, notes, letters, activities, latestSettings] =
+    await Promise.all([
+      db.events.toArray(),
+      db.plans.toArray(),
+      db.notes.toArray(),
+      db.letters.toArray(),
+      db.activities.toArray(),
+      settingsRepo.get(),
+    ]);
 
-  // 2. 先拉取并签收焚毁对方发来的中转照片
-  let receivedMedia = 0;
-  for (const pm of pullRes.pendingMedia) {
-    const existingLocal = await db.media.get(pm.mediaId);
-    if (!existingLocal) {
-      const dl = await apiFetch<{
-        ok: boolean;
-        mediaId: string;
-        mimeType: string;
-        chunks: string[];
-      }>(serverUrl, `/api/sync/media/${encodeURIComponent(pm.mediaId)}`, { token });
+  const opsToPush: Array<{
+    entityType:
+      | 'event'
+      | 'plan'
+      | 'note'
+      | 'letter'
+      | 'activity'
+      | 'shared_meta';
+    entityId: string;
+    action: 'upsert' | 'delete';
+    payload?: unknown;
+    updatedAt: number;
+  }> = [];
+  const referencedMediaToSend = new Set<string>();
+  const myNickname = latestSettings.accountSpace?.account?.nickname || '我';
 
-      const parts = dl.chunks.map((c) => base64ToUint8(c));
-      const totalBytes = parts.reduce((acc, p) => acc + p.byteLength, 0);
-      const merged = new Uint8Array(totalBytes);
-      let offset = 0;
-      for (const p of parts) {
-        merged.set(p, offset);
-        offset += p.byteLength;
-      }
-      const blob = new Blob([merged], { type: dl.mimeType || 'image/jpeg' });
-      await saveRestoredMediaBlob(dl.mediaId, blob, dl.mimeType);
-      receivedMedia += 1;
+  for (const ev of events) {
+    const key = `event:${ev.id}`;
+    const ver = ev.updatedAt ?? ev.createdAt ?? now;
+    if (pushedVersions[key] !== ver) {
+      const normalized = normalizeCollaborativeOwner(ev, myUserId, myNickname);
+      opsToPush.push({
+        entityType: 'event',
+        entityId: ev.id,
+        action: 'upsert',
+        payload: normalized,
+        updatedAt: ver,
+      });
+      pushedVersions[key] = ver;
     }
-
-    // 确认已安全落盘到本机后，立刻通知云端物理删除中转照片分片
-    await apiFetch(
-      serverUrl,
-      `/api/sync/media/${encodeURIComponent(pm.mediaId)}/ack`,
-      { method: 'POST', token },
-    );
-    relayedSet.add(pm.mediaId);
+    if (ev.coverMediaId) referencedMediaToSend.add(ev.coverMediaId);
+    for (const mid of ev.mediaIds) referencedMediaToSend.add(mid);
+  }
+  for (const p of plans) {
+    const key = `plan:${p.id}`;
+    const ver = p.updatedAt ?? p.createdAt ?? now;
+    if (pushedVersions[key] !== ver) {
+      const normalized = normalizeCollaborativeOwner(p, myUserId, myNickname);
+      opsToPush.push({
+        entityType: 'plan',
+        entityId: p.id,
+        action: 'upsert',
+        payload: normalized,
+        updatedAt: ver,
+      });
+      pushedVersions[key] = ver;
+    }
+    for (const it of p.items) {
+      if (it.photoMediaId) referencedMediaToSend.add(it.photoMediaId);
+    }
+  }
+  for (const n of notes) {
+    const key = `note:${n.id}`;
+    const ver = n.updatedAt ?? n.createdAt ?? now;
+    if (pushedVersions[key] !== ver) {
+      const normalized = normalizeCollaborativeOwner(n, myUserId, myNickname);
+      opsToPush.push({
+        entityType: 'note',
+        entityId: n.id,
+        action: 'upsert',
+        payload: normalized,
+        updatedAt: ver,
+      });
+      pushedVersions[key] = ver;
+    }
+    if (n.photoMediaId) referencedMediaToSend.add(n.photoMediaId);
+  }
+  for (const l of letters) {
+    const key = `letter:${l.id}`;
+    const ver = l.updatedAt ?? l.createdAt ?? now;
+    if (pushedVersions[key] !== ver) {
+      const normalized = normalizeCollaborativeOwner(l, myUserId, myNickname);
+      opsToPush.push({
+        entityType: 'letter',
+        entityId: l.id,
+        action: 'upsert',
+        payload: normalized,
+        updatedAt: ver,
+      });
+      pushedVersions[key] = ver;
+    }
+  }
+  for (const act of activities) {
+    const key = `activity:${act.id}`;
+    const ver = act.updatedAt ?? act.createdAt;
+    if (
+      (act.actorUserId === myUserId || act.actorUserId === 'local_me') &&
+      pushedVersions[key] !== ver
+    ) {
+      opsToPush.push({
+        entityType: 'activity',
+        entityId: act.id,
+        action: 'upsert',
+        payload: {
+          ...act,
+          actorUserId: myUserId,
+          actorNickname:
+            latestSettings.accountSpace?.account?.nickname || act.actorNickname,
+        },
+        updatedAt: ver,
+      });
+      pushedVersions[key] = ver;
+    }
   }
 
-  // 3. 将云端变更合入本机（既同步伴侣的新增修改，也支持本账号换新设备/新窗口完整拉回自己的历史手账）
-  const prePullSettings = await settingsRepo.get();
-  const partnerName = prePullSettings.accountSpace?.partner?.nickname || '伴侣';
-  const ownName = prePullSettings.accountSpace?.account?.nickname || '我';
+  let normalizedLocalBooks = false;
+  const normalizedJournalsForPush: JournalBook[] = latestSettings.journals.map((j) => {
+    const needsMyOwner =
+      (!j.ownerUserId || j.ownerUserId === 'local_me') &&
+      (j.id !== 'journal_default' || Boolean(j.passwordHash));
+    if (needsMyOwner) {
+      normalizedLocalBooks = true;
+      return {
+        ...j,
+        ownerUserId: myUserId,
+        ownerNickname: myNickname,
+        lockUpdatedAt: j.lockUpdatedAt ?? (j.passwordHash ? j.createdAt || 1 : undefined),
+      };
+    }
+    return j;
+  });
+  if (normalizedLocalBooks) {
+    await settingsRepo.save({ journals: normalizedJournalsForPush });
+  }
+
+  const sharedMetaPayload: SharedCoupleMeta = {
+    journals: normalizedJournalsForPush,
+    anniversaries: latestSettings.anniversaries,
+    loveStartDate: latestSettings.loveStartDate,
+    featuredBannerIds: latestSettings.featuredBannerIds,
+    updatedAt: now,
+  };
+  const nextSharedHash = buildSharedMetaSignature(sharedMetaPayload);
+  const hasMeaningfulSharedMeta =
+    sharedMetaPayload.anniversaries.length > 0 ||
+    sharedMetaPayload.journals.length > 1 ||
+    sharedMetaPayload.journals.some(
+      (j) => Boolean(j.coverMediaId) || Boolean(j.passwordHash) || Boolean(j.lockUpdatedAt),
+    ) ||
+    Boolean(pushedSharedMetaHash);
+  if (hasMeaningfulSharedMeta && nextSharedHash !== pushedSharedMetaHash) {
+    opsToPush.push({
+      entityType: 'shared_meta',
+      entityId: 'couple_shared_meta',
+      action: 'upsert',
+      payload: sharedMetaPayload,
+      updatedAt: now,
+    });
+    pushedSharedMetaHash = nextSharedHash;
+  }
+  for (const j of sharedMetaPayload.journals) {
+    if (j.coverMediaId) referencedMediaToSend.add(j.coverMediaId);
+  }
+
+  const pendingDeletes = loadPendingDeletes();
+  for (const del of pendingDeletes) {
+    opsToPush.push({
+      entityType: del.entityType,
+      entityId: del.entityId,
+      action: 'delete',
+      updatedAt: del.deletedAt,
+    });
+    delete pushedVersions[`${del.entityType}:${del.entityId}`];
+  }
+
+  // 2. 单轮合并双向交换：1 次 HTTP 往返同时推完本机变更 + 拉回对方全部增量（含分页兜底，绝对不跳号）
+  let currentSeq = cursor.lastSeq;
+  const allPulledOps: SyncExchangeOp[] = [];
+  const pendingMediaMap = new Map<string, SyncPendingMedia>();
+  let outgoingBatch = opsToPush;
+
+  for (let page = 0; page < 10; page++) {
+    const exRes = await apiFetch<SyncExchangeResponse>(
+      serverUrl,
+      '/api/sync/exchange',
+      {
+        method: 'POST',
+        token,
+        body: {
+          sinceSeq: currentSeq,
+          ops: outgoingBatch,
+        },
+        timeoutMs: 20_000,
+      },
+    );
+    if (outgoingBatch.length > 0 && pendingDeletes.length > 0) {
+      clearPendingDeletes();
+    }
+    outgoingBatch = [];
+    currentSeq = Math.max(currentSeq, exRes.latestSeq);
+    allPulledOps.push(...exRes.ops);
+    for (const pm of exRes.pendingMedia) {
+      pendingMediaMap.set(pm.mediaId, pm);
+    }
+    if (!exRes.hasMore) break;
+  }
+
+  // 3. 立即将拉到的全部文字、手账本、动态、点赞与评论写入本机（界面毫秒级刷新，不必苦等照片传完）
+  const partnerName = latestSettings.accountSpace?.partner?.nickname || '伴侣';
+  const ownName = latestSettings.accountSpace?.account?.nickname || '我';
   let pulledOps = 0;
-  for (const op of pullRes.ops) {
+
+  for (const op of allPulledOps) {
     const isFromMe = op.senderUserId === myUserId;
     const senderDisplayName = isFromMe ? ownName : partnerName;
     const opKey = `${op.entityType}:${op.entityId}`;
-    // 若是本设备刚刚推送过完全相同版本的记录，则跳过避免重复写库
     if (isFromMe && op.action === 'upsert' && pushedVersions[opKey] === op.updatedAt) {
       continue;
     }
@@ -829,7 +1091,6 @@ async function executeCoupleRelaySync(
             !incoming.actorNickname || incoming.actorNickname === '我'
               ? senderDisplayName
               : incoming.actorNickname,
-          // 自己以前发出的动态拉回新设备时默认已读，只有伴侣发来的新动态标红点
           readByMe: isFromMe,
         });
       }
@@ -840,7 +1101,6 @@ async function executeCoupleRelaySync(
       const incoming = op.payload as SharedCoupleMeta;
       const currentSettings = await settingsRepo.get();
 
-      // 合并手账本列表与上锁状态（仅创建者可变更自己手账的密码锁）
       const bookMap = new Map<string, JournalBook>();
       for (const j of currentSettings.journals) {
         bookMap.set(j.id, j);
@@ -859,7 +1119,6 @@ async function executeCoupleRelaySync(
       }
       const mergedJournals = Array.from(bookMap.values());
 
-      // 合并纪念日与倒数日（按 id 去重合集，不覆盖清空本地已有条目）
       const annMap = new Map<string, AnniversaryItem>();
       for (const a of currentSettings.anniversaries) {
         annMap.set(a.id, a);
@@ -898,235 +1157,111 @@ async function executeCoupleRelaySync(
     }
   }
 
-  // 4. 收集本机所有未推送或已修改的记录、手账本/纪念日、删除记录与动态推送至中转站
-  const now = Date.now();
-  const [events, plans, notes, letters, activities, latestSettings] =
-    await Promise.all([
-      db.events.toArray(),
-      db.plans.toArray(),
-      db.notes.toArray(),
-      db.letters.toArray(),
-      db.activities.toArray(),
-      settingsRepo.get(),
-    ]);
-
-  const opsToPush: Array<{
-    entityType:
-      | 'event'
-      | 'plan'
-      | 'note'
-      | 'letter'
-      | 'activity'
-      | 'shared_meta';
-    entityId: string;
-    action: 'upsert' | 'delete';
-    payload?: unknown;
-    updatedAt: number;
-  }> = [];
-  const referencedMediaToSend = new Set<string>();
-
-  const myNickname = latestSettings.accountSpace?.account?.nickname || '我';
-
-  for (const ev of events) {
-    const key = `event:${ev.id}`;
-    const ver = ev.updatedAt ?? ev.createdAt ?? now;
-    if (pushedVersions[key] !== ver) {
-      const normalized = normalizeCollaborativeOwner(ev, myUserId, myNickname);
-      opsToPush.push({
-        entityType: 'event',
-        entityId: ev.id,
-        action: 'upsert',
-        payload: normalized,
-        updatedAt: ver,
-      });
-      pushedVersions[key] = ver;
-      if (ev.coverMediaId) referencedMediaToSend.add(ev.coverMediaId);
-      for (const mid of ev.mediaIds) referencedMediaToSend.add(mid);
-    }
-  }
-  for (const p of plans) {
-    const key = `plan:${p.id}`;
-    const ver = p.updatedAt ?? p.createdAt ?? now;
-    if (pushedVersions[key] !== ver) {
-      const normalized = normalizeCollaborativeOwner(p, myUserId, myNickname);
-      opsToPush.push({
-        entityType: 'plan',
-        entityId: p.id,
-        action: 'upsert',
-        payload: normalized,
-        updatedAt: ver,
-      });
-      pushedVersions[key] = ver;
-      for (const it of p.items) {
-        if (it.photoMediaId) referencedMediaToSend.add(it.photoMediaId);
-      }
-    }
-  }
-  for (const n of notes) {
-    const key = `note:${n.id}`;
-    const ver = n.updatedAt ?? n.createdAt ?? now;
-    if (pushedVersions[key] !== ver) {
-      const normalized = normalizeCollaborativeOwner(n, myUserId, myNickname);
-      opsToPush.push({
-        entityType: 'note',
-        entityId: n.id,
-        action: 'upsert',
-        payload: normalized,
-        updatedAt: ver,
-      });
-      pushedVersions[key] = ver;
-      if (n.photoMediaId) referencedMediaToSend.add(n.photoMediaId);
-    }
-  }
-  for (const l of letters) {
-    const key = `letter:${l.id}`;
-    const ver = l.updatedAt ?? l.createdAt ?? now;
-    if (pushedVersions[key] !== ver) {
-      const normalized = normalizeCollaborativeOwner(l, myUserId, myNickname);
-      opsToPush.push({
-        entityType: 'letter',
-        entityId: l.id,
-        action: 'upsert',
-        payload: normalized,
-        updatedAt: ver,
-      });
-      pushedVersions[key] = ver;
-    }
-  }
-  for (const act of activities) {
-    const key = `activity:${act.id}`;
-    const ver = act.updatedAt ?? act.createdAt;
-    if (
-      (act.actorUserId === myUserId || act.actorUserId === 'local_me') &&
-      pushedVersions[key] !== ver
-    ) {
-      opsToPush.push({
-        entityType: 'activity',
-        entityId: act.id,
-        action: 'upsert',
-        payload: {
-          ...act,
-          actorUserId: myUserId,
-          actorNickname:
-            latestSettings.accountSpace?.account?.nickname || act.actorNickname,
-        },
-        updatedAt: ver,
-      });
-      pushedVersions[key] = ver;
-    }
-  }
-
-  // 同步多手账本列表、每本密码锁状态、自定义封面与纪念日配置（使用确定性时间戳，杜绝轮询重复推送）
-  let normalizedLocalBooks = false;
-  const normalizedJournalsForPush: JournalBook[] = latestSettings.journals.map((j) => {
-    const needsMyOwner =
-      (!j.ownerUserId || j.ownerUserId === 'local_me') &&
-      (j.id !== 'journal_default' || Boolean(j.passwordHash));
-    if (needsMyOwner) {
-      normalizedLocalBooks = true;
-      return {
-        ...j,
-        ownerUserId: myUserId,
-        ownerNickname: myNickname,
-        lockUpdatedAt: j.lockUpdatedAt ?? (j.passwordHash ? j.createdAt || 1 : undefined),
-      };
-    }
-    return j;
+  // 先持久化文字同步游标，即使后续某张大图弱网超时，文字记录也已 100% 落盘不丢失
+  saveSyncCursor(coupleId, {
+    lastSeq: currentSeq,
+    pushedVersions,
+    pushedSharedMetaHash,
+    relayedMediaIds: Array.from(relayedSet),
   });
-  if (normalizedLocalBooks) {
-    await settingsRepo.save({ journals: normalizedJournalsForPush });
-  }
 
-  const sharedMetaPayload: SharedCoupleMeta = {
-    journals: normalizedJournalsForPush,
-    anniversaries: latestSettings.anniversaries,
-    loveStartDate: latestSettings.loveStartDate,
-    featuredBannerIds: latestSettings.featuredBannerIds,
-    updatedAt: now,
-  };
-  const nextSharedHash = buildSharedMetaSignature(sharedMetaPayload);
-  const hasMeaningfulSharedMeta =
-    sharedMetaPayload.anniversaries.length > 0 ||
-    sharedMetaPayload.journals.length > 1 ||
-    sharedMetaPayload.journals.some(
-      (j) => Boolean(j.coverMediaId) || Boolean(j.passwordHash) || Boolean(j.lockUpdatedAt),
-    ) ||
-    Boolean(pushedSharedMetaHash);
-  if (hasMeaningfulSharedMeta && nextSharedHash !== pushedSharedMetaHash) {
-    opsToPush.push({
-      entityType: 'shared_meta',
-      entityId: 'couple_shared_meta',
-      action: 'upsert',
-      payload: sharedMetaPayload,
-      updatedAt: now,
-    });
-    for (const j of sharedMetaPayload.journals) {
-      if (j.coverMediaId) referencedMediaToSend.add(j.coverMediaId);
-    }
-    pushedSharedMetaHash = nextSharedHash;
-  }
-
-  // 推送待同步的删除记录
-  const pendingDeletes = loadPendingDeletes();
-  for (const del of pendingDeletes) {
-    opsToPush.push({
-      entityType: del.entityType,
-      entityId: del.entityId,
-      action: 'delete',
-      updatedAt: del.deletedAt,
-    });
-    delete pushedVersions[`${del.entityType}:${del.entityId}`];
-  }
-
+  // 4. 并发下载待签收照片 + 并发上传本机新照片（3 路并发，单图隔离容错）
+  let receivedMedia = 0;
   let sentMedia = 0;
-  for (const mid of referencedMediaToSend) {
-    if (relayedSet.has(mid)) continue;
-    const asset = await db.media.get(mid);
-    if (!asset) continue;
-    const buf = new Uint8Array(await asset.blob.arrayBuffer());
-    const totalChunks = Math.max(1, Math.ceil(buf.byteLength / CHUNK_BYTE_SIZE));
-    for (let idx = 0; idx < totalChunks; idx++) {
-      const slice = buf.subarray(
-        idx * CHUNK_BYTE_SIZE,
-        Math.min(buf.byteLength, (idx + 1) * CHUNK_BYTE_SIZE),
-      );
-      await apiFetch(serverUrl, '/api/sync/media/upload', {
-        method: 'POST',
-        token,
-        body: {
-          mediaId: asset.id,
-          mimeType: asset.mimeType || 'image/jpeg',
-          contentHash: asset.contentHash,
-          totalChunks,
-          chunkIndex: idx,
-          totalSize: buf.byteLength,
-          dataBase64: uint8ToBase64(slice),
-        },
-      });
-    }
-    relayedSet.add(mid);
-    sentMedia += 1;
-  }
+  let failedMedia = 0;
+  const ackMediaIds: string[] = [];
 
-  let finalSeq = pullRes.latestSeq;
-  if (opsToPush.length > 0) {
-    const pushRes = await apiFetch<{
-      ok: boolean;
-      inserted: number;
-      latestSeq: number;
-    }>(serverUrl, '/api/sync/push', {
+  const pendingMediaList = Array.from(pendingMediaMap.values());
+  const outgoingMediaList = Array.from(referencedMediaToSend).filter(
+    (mid) => !relayedSet.has(mid) && !pendingMediaMap.has(mid),
+  );
+
+  await Promise.all([
+    // 4a. 并发下载伴侣发来的照片
+    runWithConcurrency(pendingMediaList, 3, async (pm) => {
+      try {
+        const existingLocal = await db.media.get(pm.mediaId);
+        if (!existingLocal) {
+          const dl = await apiFetch<{
+            ok: boolean;
+            mediaId: string;
+            mimeType: string;
+            chunks: string[];
+          }>(serverUrl, `/api/sync/media/${encodeURIComponent(pm.mediaId)}`, {
+            token,
+            timeoutMs: 35_000,
+          });
+          if (!dl.chunks || dl.chunks.length === 0) {
+            failedMedia += 1;
+            return;
+          }
+          const parts = dl.chunks.map((c) => base64ToUint8(c));
+          const totalBytes = parts.reduce((acc, p) => acc + p.byteLength, 0);
+          const merged = new Uint8Array(totalBytes);
+          let offset = 0;
+          for (const p of parts) {
+            merged.set(p, offset);
+            offset += p.byteLength;
+          }
+          const blob = new Blob([merged], { type: dl.mimeType || 'image/jpeg' });
+          await saveRestoredMediaBlob(dl.mediaId, blob, dl.mimeType);
+          receivedMedia += 1;
+        }
+        ackMediaIds.push(pm.mediaId);
+        relayedSet.add(pm.mediaId);
+      } catch {
+        failedMedia += 1;
+      }
+    }),
+
+    // 4b. 并发上传本机尚未中转的新照片
+    runWithConcurrency(outgoingMediaList, 3, async (mid) => {
+      try {
+        const asset = await db.media.get(mid);
+        if (!asset) return;
+        const buf = new Uint8Array(await asset.blob.arrayBuffer());
+        const totalChunks = Math.max(1, Math.ceil(buf.byteLength / CHUNK_BYTE_SIZE));
+        const chunkIndices = Array.from({ length: totalChunks }, (_, i) => i);
+        await runWithConcurrency(chunkIndices, 2, async (idx) => {
+          const slice = buf.subarray(
+            idx * CHUNK_BYTE_SIZE,
+            Math.min(buf.byteLength, (idx + 1) * CHUNK_BYTE_SIZE),
+          );
+          await apiFetch(serverUrl, '/api/sync/media/upload', {
+            method: 'POST',
+            token,
+            timeoutMs: 35_000,
+            body: {
+              mediaId: asset.id,
+              mimeType: asset.mimeType || 'image/jpeg',
+              contentHash: asset.contentHash,
+              totalChunks,
+              chunkIndex: idx,
+              totalSize: buf.byteLength,
+              dataBase64: uint8ToBase64(slice),
+            },
+          });
+        });
+        relayedSet.add(mid);
+        sentMedia += 1;
+      } catch {
+        failedMedia += 1;
+      }
+    }),
+  ]);
+
+  // 5. 一次批量请求签收焚毁已落盘的所有中转照片
+  if (ackMediaIds.length > 0) {
+    await apiFetch(serverUrl, '/api/sync/media/ack-batch', {
       method: 'POST',
       token,
-      body: { ops: opsToPush },
-    });
-    finalSeq = Math.max(finalSeq, pushRes.latestSeq);
-    if (pendingDeletes.length > 0) {
-      clearPendingDeletes();
-    }
+      body: { mediaIds: ackMediaIds },
+      timeoutMs: 15_000,
+    }).catch(() => {});
   }
 
   saveSyncCursor(coupleId, {
-    lastSeq: finalSeq,
+    lastSeq: currentSeq,
     pushedVersions,
     pushedSharedMetaHash,
     relayedMediaIds: Array.from(relayedSet),
@@ -1137,5 +1272,7 @@ async function executeCoupleRelaySync(
     pushedOps: opsToPush.length,
     receivedMedia,
     sentMedia,
+    failedMedia,
+    elapsedMs: Date.now() - startedAt,
   };
 }

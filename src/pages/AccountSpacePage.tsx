@@ -162,11 +162,10 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
 
   const refreshCloudStatus = async (silent = false) => {
     try {
-      await checkSyncHealth(serverUrl);
-      setServerHealth('online');
       if (token) {
         const hadPartnerBefore = Boolean(partner && coupleId);
         const overview = await fetchCloudOverview(serverUrl, token);
+        setServerHealth('online');
         await applyCloudOverview(overview, token);
         // 若刚刚检测到伴侣已同意绑定，立即自动执行一次完整双向同步
         if (!hadPartnerBefore && overview.partner && overview.user.coupleId) {
@@ -186,8 +185,10 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
           }
         }
         if (!silent) showToast('状态已更新');
-      } else if (!silent) {
-        showToast('中转服务已连通');
+      } else {
+        await checkSyncHealth(serverUrl);
+        setServerHealth('online');
+        if (!silent) showToast('中转服务已连通');
       }
     } catch (err) {
       setServerHealth('offline');
@@ -457,6 +458,8 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
     setSyncBusy(true);
     try {
       const res = await runCoupleRelaySync(serverUrl, token, coupleId, account.id);
+      setServerHealth('online');
+      setPendingMediaCount(res.failedMedia ?? 0);
       await settingsRepo.save({
         accountSpace: {
           ...space,
@@ -468,10 +471,21 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
           },
         },
       });
-      await refreshCloudStatus(true);
-      showToast(
-        `同步完成：推送 ${res.pushedOps} 条 / ${res.sentMedia} 图，拉取 ${res.pulledOps} 条 / ${res.receivedMedia} 图`,
-      );
+      const sec = res.elapsedMs
+        ? ` · ${(res.elapsedMs / 1000).toFixed(1)}s`
+        : '';
+      if (
+        res.pushedOps === 0 &&
+        res.pulledOps === 0 &&
+        res.sentMedia === 0 &&
+        res.receivedMedia === 0
+      ) {
+        showToast(`已是最新状态${sec}`);
+      } else {
+        showToast(
+          `同步完成${sec}：推送 ${res.pushedOps} 条 / ${res.sentMedia} 图，拉取 ${res.pulledOps} 条 / ${res.receivedMedia} 图`,
+        );
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : '同步失败');
     } finally {

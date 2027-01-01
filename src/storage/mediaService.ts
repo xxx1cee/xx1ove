@@ -252,6 +252,7 @@ export async function saveImageBlob(
   };
 
   await db.media.put(asset);
+  notifyMediaSaved(id);
   return asset;
 }
 
@@ -333,6 +334,7 @@ export async function saveRestoredMediaBlob(
     createdAt: Date.now(),
   };
   await db.media.put(asset);
+  notifyMediaSaved(id);
   return asset;
 }
 
@@ -356,11 +358,26 @@ export async function savePreEncodedMedia(
     createdAt: Date.now(),
   };
   await db.media.put(asset);
+  notifyMediaSaved(id);
   return asset;
 }
 
-// 简单内存 ObjectURL 缓存，减少切换日历/滚动卡片时的闪烁
+// 简单内存 ObjectURL 缓存 + 同步落盘订阅通知（文字先到、图片后到时卡片自动无刷新显现）
 const urlCache = new Map<string, string>();
+const mediaReadyListeners = new Map<string, Set<() => void>>();
+
+function notifyMediaSaved(mediaId: string): void {
+  revokeCachedMediaUrl(mediaId);
+  const listeners = mediaReadyListeners.get(mediaId);
+  if (!listeners) return;
+  for (const fn of Array.from(listeners)) {
+    try {
+      fn();
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
 
 export function revokeCachedMediaUrl(mediaId: string): void {
   for (const variant of ['thumb', 'full'] as const) {
@@ -395,26 +412,43 @@ export function useMediaUrl(
       return;
     }
 
-    const cached = urlCache.get(cacheKey);
-    if (cached) {
-      setUrl(cached);
-      return;
-    }
-
     let cancelled = false;
-    db.media.get(mediaId).then((asset) => {
-      if (cancelled || !asset) {
-        if (!cancelled) setUrl(null);
+    const loadFromDb = () => {
+      const cached = urlCache.get(cacheKey);
+      if (cached) {
+        if (!cancelled) setUrl(cached);
         return;
       }
-      const targetBlob = variant === 'thumb' ? asset.thumbBlob : asset.blob;
-      const objectUrl = URL.createObjectURL(targetBlob);
-      urlCache.set(cacheKey, objectUrl);
-      setUrl(objectUrl);
-    });
+      db.media.get(mediaId).then((asset) => {
+        if (cancelled || !asset) {
+          if (!cancelled) setUrl(null);
+          return;
+        }
+        const targetBlob = variant === 'thumb' ? asset.thumbBlob : asset.blob;
+        const objectUrl = URL.createObjectURL(targetBlob);
+        urlCache.set(cacheKey, objectUrl);
+        setUrl(objectUrl);
+      });
+    };
+
+    loadFromDb();
+
+    let set = mediaReadyListeners.get(mediaId);
+    if (!set) {
+      set = new Set();
+      mediaReadyListeners.set(mediaId, set);
+    }
+    set.add(loadFromDb);
 
     return () => {
       cancelled = true;
+      const existing = mediaReadyListeners.get(mediaId);
+      if (existing) {
+        existing.delete(loadFromDb);
+        if (existing.size === 0) {
+          mediaReadyListeners.delete(mediaId);
+        }
+      }
     };
   }, [mediaId, variant, cacheKey]);
 

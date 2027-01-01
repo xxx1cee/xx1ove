@@ -522,10 +522,10 @@ export function App() {
     autoSyncTimerRef.current = window.setTimeout(() => {
       autoSyncTimerRef.current = null;
       void triggerCoupleSync();
-    }, 1200);
+    }, 350);
   }, [triggerCoupleSync]);
 
-  // 已登录云端账号时：进入 App、切回窗口以及前台可见每 12 秒静默检查/双向同步，确保对方同意和所有编辑自动到达
+  // 已登录云端账号时：启动、手机切回前台、恢复联网以及前台可见每 6 秒轻量自动同步，无需手动点同步按钮
   const hasCloudLogin = Boolean(
     settings.accountSpace?.account?.id &&
       settings.accountSpace?.cloudSync?.token,
@@ -539,17 +539,34 @@ export function App() {
         void triggerCoupleSync();
       }
     };
+    const onOnline = () => {
+      void triggerCoupleSync();
+    };
     window.addEventListener('focus', onFocusOrVisible);
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    const appStateListener = Capacitor.isNativePlatform()
+      ? CapApp.addListener('appStateChange', ({ isActive }) => {
+          if (isActive) {
+            void triggerCoupleSync();
+          }
+        })
+      : null;
+
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void triggerCoupleSync();
       }
-    }, 25000);
+    }, 6000);
 
     return () => {
       window.removeEventListener('focus', onFocusOrVisible);
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
+      if (appStateListener) {
+        appStateListener.then((h) => h.remove()).catch(() => {});
+      }
       window.clearInterval(intervalId);
     };
   }, [ready, hasCloudLogin, triggerCoupleSync]);
