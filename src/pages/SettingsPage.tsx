@@ -27,6 +27,11 @@ import { AnniversaryBadgeIcon } from '../components/CuteIcons';
 import { JournalBookCoverThumb } from '../components/JournalBookCoverThumb';
 import { createT, getLanguageLabel, LANGUAGE_OPTIONS } from '../i18n';
 import {
+  BUNDLED_APP_VERSION,
+  formatVersionTag,
+  type AppUpdateCheckResult,
+} from '../storage/appUpdateService';
+import {
   exportBackupZip,
   importBackupZip,
   inspectBackupZip,
@@ -67,7 +72,7 @@ import {
 import { hashJournalPassword, verifyJournalPassword } from '../utils/passcode';
 import { useIsDarkTheme } from '../utils/useIsDarkTheme';
 
-export const APP_VERSION = 'v1.0.0';
+export const APP_VERSION = formatVersionTag(BUNDLED_APP_VERSION);
 export const APP_PACKAGE_ID = 'com.xxlove.xxlove';
 
 export type SettingsSubPage =
@@ -84,6 +89,10 @@ interface SettingsPageProps {
   settings: AppSettings;
   hasDemoItems: boolean;
   lockedBookIds?: Set<string>;
+  updateInfo?: AppUpdateCheckResult | null;
+  checkingUpdate?: boolean;
+  onCheckUpdate?: () => Promise<AppUpdateCheckResult | null>;
+  onOpenUpdateModal?: () => void;
   onUnlockBook?: (book: JournalBook) => void;
   onSyncTrigger?: () => void;
   onNavigateSubPage: (sub: SettingsSubPage) => void;
@@ -104,6 +113,10 @@ export function SettingsPage({
   settings,
   hasDemoItems,
   lockedBookIds,
+  updateInfo,
+  checkingUpdate,
+  onCheckUpdate,
+  onOpenUpdateModal,
   onUnlockBook,
   onSyncTrigger,
   onNavigateSubPage,
@@ -738,9 +751,15 @@ export function SettingsPage({
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="font-journal-num text-[12px] font-bold text-[#8A7060]">
-                    {APP_VERSION}
-                  </span>
+                  {updateInfo?.hasUpdate ? (
+                    <span className="rounded-full bg-[#FFA495] px-2 py-0.5 font-journal-num text-[11px] font-black text-[#4B362A]">
+                      新版本 {formatVersionTag(updateInfo.latest.version)}
+                    </span>
+                  ) : (
+                    <span className="font-journal-num text-[12px] font-bold text-[#8A7060]">
+                      {updateInfo ? formatVersionTag(updateInfo.currentVersion) : APP_VERSION}
+                    </span>
+                  )}
                   <ChevronRight className="h-4.5 w-4.5 text-[#8A7060]" />
                 </div>
               </button>
@@ -1655,28 +1674,92 @@ export function SettingsPage({
 
         {/* ==================== 二级页：关于应用 ==================== */}
         {subPage === 'about' && (
-          <section className="cookie-card-warm overflow-hidden rounded-[22px] divide-y-[1.5px] divide-dashed divide-[#EFE5D7] px-4 text-[13.5px]">
-            <div className="flex items-center justify-between py-3.5">
-              <span className="font-bold text-[#6B5345]">{t('appName')}</span>
-              <span className="font-extrabold text-[#4B362A]">小小手账</span>
-            </div>
-            <div className="flex items-center justify-between py-3.5">
-              <span className="font-bold text-[#6B5345]">{t('appVersion')}</span>
-              <span className="font-journal-num font-extrabold text-[#4B362A]">
-                {APP_VERSION}
-              </span>
-            </div>
-            <div className="flex items-center justify-between py-3.5">
-              <span className="font-bold text-[#6B5345]">{t('appId')}</span>
-              <span className="font-journal-num text-[12.5px] font-bold text-[#8A7060]">
-                {APP_PACKAGE_ID}
-              </span>
-            </div>
-            <div className="flex items-center justify-between py-3.5">
-              <span className="font-bold text-[#6B5345]">{t('appStorage')}</span>
-              <span className="font-bold text-[#8A7060]">{t('localFirst')}</span>
-            </div>
-          </section>
+          <div className="space-y-4">
+            <section className="cookie-card-warm flex items-center gap-3.5 rounded-[22px] p-4">
+              <img
+                src="./icon-192.png"
+                alt="小小手账"
+                className="h-14 w-14 shrink-0 rounded-[16px] border-[1.8px] border-[#5A4032] bg-[#FFF8EB] object-cover"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-[16px] font-black text-[#4B362A]">小小手账</div>
+                <div className="mt-0.5 font-journal-num text-[12.5px] font-bold text-[#8A7060]">
+                  当前版本 {updateInfo ? formatVersionTag(updateInfo.currentVersion) : APP_VERSION}
+                </div>
+              </div>
+              {updateInfo?.hasUpdate && (
+                <span className="shrink-0 rounded-full bg-[#FFA495] px-2.5 py-1 font-journal-num text-[11px] font-black text-[#4B362A]">
+                  可更新
+                </span>
+              )}
+            </section>
+
+            <section className="cookie-card-warm overflow-hidden rounded-[22px] divide-y-[1.5px] divide-dashed divide-[#EFE5D7] px-4 text-[13.5px]">
+              <div className="flex items-center justify-between py-3.5">
+                <span className="font-bold text-[#6B5345]">{t('appName')}</span>
+                <span className="font-extrabold text-[#4B362A]">小小手账</span>
+              </div>
+              <div className="flex items-center justify-between py-3.5">
+                <span className="font-bold text-[#6B5345]">{t('appVersion')}</span>
+                <span className="font-journal-num font-extrabold text-[#4B362A]">
+                  {updateInfo ? formatVersionTag(updateInfo.currentVersion) : APP_VERSION}
+                </span>
+              </div>
+              <div className="flex items-center justify-between py-3.5">
+                <span className="font-bold text-[#6B5345]">{t('appId')}</span>
+                <span className="font-journal-num text-[12.5px] font-bold text-[#8A7060]">
+                  {APP_PACKAGE_ID}
+                </span>
+              </div>
+              <div className="flex items-center justify-between py-3.5">
+                <span className="font-bold text-[#6B5345]">{t('appStorage')}</span>
+                <span className="font-bold text-[#8A7060]">{t('localFirst')}</span>
+              </div>
+            </section>
+
+            <section className="cookie-card-warm space-y-2.5 rounded-[22px] p-4">
+              {updateInfo?.hasUpdate ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenUpdateModal?.()}
+                  className="cookie-btn flex w-full items-center justify-center gap-1.5 rounded-full bg-[#FFA495] py-2.5 text-[13.5px] font-extrabold text-[#4B362A]"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>
+                    发现新版本 {formatVersionTag(updateInfo.latest.version)} · 立即下载安装
+                  </span>
+                </button>
+              ) : null}
+
+              <button
+                type="button"
+                disabled={checkingUpdate}
+                onClick={async () => {
+                  if (!onCheckUpdate) return;
+                  try {
+                    const res = await onCheckUpdate();
+                    if (res && !res.hasUpdate) {
+                      showToast(
+                        `当前已是最新版本 ${formatVersionTag(res.currentVersion)}`,
+                      );
+                    }
+                  } catch (err) {
+                    showToast(
+                      err instanceof Error ? err.message : '检查更新失败',
+                    );
+                  }
+                }}
+                className="cookie-btn-sm flex w-full items-center justify-center gap-1.5 rounded-full bg-[#FFE38D] py-2.5 text-[13.5px] font-extrabold text-[#4B362A] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-4 w-4 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                <span>{checkingUpdate ? '正在检查新版本...' : '检查更新'}</span>
+              </button>
+
+              <p className="text-center text-[11.5px] font-medium text-[#8A7060]">
+                启动应用时也会自动静默检测新版本，覆盖安装不影响本机手账数据。
+              </p>
+            </section>
+          </div>
         )}
       </div>
 

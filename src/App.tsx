@@ -2,6 +2,7 @@ import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppUpdateModal } from './components/AppUpdateModal';
 import { BannerAnniversaryModal } from './components/BannerAnniversaryModal';
 import { BottomNav } from './components/BottomNav';
 import { JournalLockOverlay } from './components/JournalLockOverlay';
@@ -14,6 +15,11 @@ import { EventsPage } from './pages/EventsPage';
 import { PlansPage } from './pages/PlansPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SettingsPage, type SettingsSubPage } from './pages/SettingsPage';
+import {
+  checkAppUpdate,
+  getDismissedUpdateVersion,
+  type AppUpdateCheckResult,
+} from './storage/appUpdateService';
 import {
   DEFAULT_CLOUD_SYNC_URL,
   fetchCloudOverview,
@@ -81,6 +87,10 @@ export function App() {
   const [focusLetterId, setFocusLetterId] = useState<string | null>(null);
   const [focusNoteId, setFocusNoteId] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateCheckResult | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const startupUpdateCheckedRef = useRef(false);
   const [sessionUnlockedHashes, setSessionUnlockedHashes] = useState<
     Record<string, string>
   >({});
@@ -237,6 +247,47 @@ export function App() {
     setPersistedBookAccess(loadAccountBookAccess(currentActor.userId));
     setSessionUnlockedHashes({});
   }, [currentActor.userId]);
+
+  const handleManualCheckUpdate = useCallback(async () => {
+    setCheckingUpdate(true);
+    try {
+      const serverUrl =
+        settings.accountSpace?.cloudSync?.serverUrl || DEFAULT_CLOUD_SYNC_URL;
+      const res = await checkAppUpdate(serverUrl, { fresh: true });
+      setUpdateInfo(res);
+      if (res.hasUpdate) {
+        setUpdateModalOpen(true);
+      }
+      return res;
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, [settings.accountSpace?.cloudSync?.serverUrl]);
+
+  // 应用启动后静默检查一次新版本（每个新版本号只自动提醒一次，避免打扰）
+  useEffect(() => {
+    if (!ready || startupUpdateCheckedRef.current) return;
+    startupUpdateCheckedRef.current = true;
+    const serverUrl =
+      settings.accountSpace?.cloudSync?.serverUrl || DEFAULT_CLOUD_SYNC_URL;
+    const timer = window.setTimeout(() => {
+      void checkAppUpdate(serverUrl)
+        .then((res) => {
+          setUpdateInfo(res);
+          if (
+            res.hasUpdate &&
+            res.latest.version &&
+            res.latest.version !== getDismissedUpdateVersion()
+          ) {
+            setUpdateModalOpen(true);
+          }
+        })
+        .catch(() => {
+          // 离线或弱网时静默忽略启动检查失败
+        });
+    }, 2200);
+    return () => window.clearTimeout(timer);
+  }, [ready, settings.accountSpace?.cloudSync?.serverUrl]);
 
   const activeJournal = useMemo(
     () =>
@@ -1107,6 +1158,10 @@ export function App() {
             settings={settings}
             hasDemoItems={hasDemoItems}
             lockedBookIds={lockedBookIds}
+            updateInfo={updateInfo}
+            checkingUpdate={checkingUpdate}
+            onCheckUpdate={handleManualCheckUpdate}
+            onOpenUpdateModal={() => setUpdateModalOpen(true)}
             onUnlockBook={handleUnlockBook}
             onSyncTrigger={scheduleAutoSync}
             onNavigateSubPage={(sub) => pushRoute({ kind: 'settings', subPage: sub })}
@@ -1281,6 +1336,13 @@ export function App() {
             partnerFallbackName={settings.accountSpace?.partner?.nickname}
             onUnlockBook={handleUnlockBook}
             onSkipBook={handleSkipLockedBook}
+          />
+        )}
+
+        {updateModalOpen && updateInfo?.hasUpdate && (
+          <AppUpdateModal
+            result={updateInfo}
+            onClose={() => setUpdateModalOpen(false)}
           />
         )}
       </div>

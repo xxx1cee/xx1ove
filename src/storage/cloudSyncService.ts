@@ -102,6 +102,7 @@ export async function checkSyncHealth(serverUrl: string): Promise<{
 export async function sendEmailCode(
   serverUrl: string,
   email: string,
+  purpose: 'register' | 'reset' = 'register',
 ): Promise<{
   ok: boolean;
   provider: 'google' | 'brevo' | 'resend' | 'dev_preview';
@@ -109,7 +110,17 @@ export async function sendEmailCode(
 }> {
   return apiFetch(serverUrl, '/api/auth/send-code', {
     method: 'POST',
-    body: { email, purpose: 'register' },
+    body: { email, purpose },
+  });
+}
+
+export async function resetPasswordWithEmail(
+  serverUrl: string,
+  payload: { email: string; code: string; newPassword: string },
+): Promise<{ ok: boolean }> {
+  return apiFetch(serverUrl, '/api/auth/reset-password', {
+    method: 'POST',
+    body: payload,
   });
 }
 

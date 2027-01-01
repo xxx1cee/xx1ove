@@ -30,6 +30,7 @@ import {
   loginWithEmail,
   PRODUCTION_CLOUD_SYNC_URL,
   registerWithEmail,
+  resetPasswordWithEmail,
   respondPartnerInviteCloud,
   runCoupleRelaySync,
   sendEmailCode,
@@ -71,11 +72,12 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
   const [serverExpanded, setServerExpanded] = useState(false);
   const [serverHealth, setServerHealth] = useState<'unknown' | 'online' | 'offline'>('unknown');
 
-  // 邮箱 + 验证码 + 密码 注册 / 登录状态
-  const [authTab, setAuthTab] = useState<'register' | 'login'>('register');
+  // 邮箱 + 验证码 + 密码 注册 / 登录 / 忘记密码重设状态
+  const [authTab, setAuthTab] = useState<'register' | 'login' | 'reset'>('register');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmResetPwd, setConfirmResetPwd] = useState('');
   const [nickname, setNickname] = useState('');
   const [devCodeHint, setDevCodeHint] = useState('');
   const [countdown, setCountdown] = useState(0);
@@ -220,14 +222,19 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
     setAuthError('');
     setDevCodeHint('');
     try {
-      const res = await sendEmailCode(serverUrl, cleanEmail);
+      const purpose = authTab === 'reset' ? 'reset' : 'register';
+      const res = await sendEmailCode(serverUrl, cleanEmail, purpose);
       setServerHealth('online');
       setCountdown(45);
       if (res.devCode) {
         setDevCodeHint(res.devCode);
         showToast(`测试验证码：${res.devCode}`);
       } else {
-        showToast('验证码已发送到邮箱');
+        showToast(
+          purpose === 'reset'
+            ? '重设密码验证码已发送到邮箱'
+            : '验证码已发送到邮箱',
+        );
       }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : '发送验证码失败');
@@ -256,6 +263,26 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
         setCode('');
         setDevCodeHint('');
         showToast('注册并登录成功');
+      } else if (authTab === 'reset') {
+        if (password.trim().length < 6) {
+          setAuthError('新密码至少需要 6 位');
+          return;
+        }
+        if (password.trim() !== confirmResetPwd.trim()) {
+          setAuthError('两次输入的新密码不一致');
+          return;
+        }
+        await resetPasswordWithEmail(serverUrl, {
+          email: email.trim().toLowerCase(),
+          code: code.trim(),
+          newPassword: password.trim(),
+        });
+        setPassword('');
+        setConfirmResetPwd('');
+        setCode('');
+        setDevCodeHint('');
+        setAuthTab('login');
+        showToast('密码已重设，请使用新密码登录');
       } else {
         const res = await loginWithEmail(serverUrl, {
           email: email.trim().toLowerCase(),
@@ -643,36 +670,56 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
             </div>
           ) : (
             <div className="mt-3 space-y-3">
-              <div className="grid grid-cols-2 gap-1.5 rounded-[14px] border border-[#DFCAB4] bg-[#FAF2E5] p-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthTab('register');
-                    setAuthError('');
-                  }}
-                  className={`cursor-pointer rounded-[10px] py-1.5 text-[12.5px] font-extrabold transition ${
-                    authTab === 'register'
-                      ? 'bg-[#FFFDF9] text-[#4B362A] shadow-sm'
-                      : 'text-[#8A7060]'
-                  }`}
-                >
-                  邮箱注册
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthTab('login');
-                    setAuthError('');
-                  }}
-                  className={`cursor-pointer rounded-[10px] py-1.5 text-[12.5px] font-extrabold transition ${
-                    authTab === 'login'
-                      ? 'bg-[#FFFDF9] text-[#4B362A] shadow-sm'
-                      : 'text-[#8A7060]'
-                  }`}
-                >
-                  密码登录
-                </button>
-              </div>
+              {authTab === 'reset' ? (
+                <div className="flex items-center justify-between rounded-[14px] border border-[#DFCAB4] bg-[#FAF2E5] px-3.5 py-2">
+                  <span className="text-[13px] font-black text-[#4B362A]">
+                    忘记密码 · 邮箱重设
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('login');
+                      setAuthError('');
+                      setCode('');
+                      setConfirmResetPwd('');
+                    }}
+                    className="cursor-pointer text-[12px] font-extrabold text-[#B8683C] hover:underline"
+                  >
+                    返回登录
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-1.5 rounded-[14px] border border-[#DFCAB4] bg-[#FAF2E5] p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('register');
+                      setAuthError('');
+                    }}
+                    className={`cursor-pointer rounded-[10px] py-1.5 text-[12.5px] font-extrabold transition ${
+                      authTab === 'register'
+                        ? 'bg-[#FFFDF9] text-[#4B362A] shadow-sm'
+                        : 'text-[#8A7060]'
+                    }`}
+                  >
+                    邮箱注册
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('login');
+                      setAuthError('');
+                    }}
+                    className={`cursor-pointer rounded-[10px] py-1.5 text-[12.5px] font-extrabold transition ${
+                      authTab === 'login'
+                        ? 'bg-[#FFFDF9] text-[#4B362A] shadow-sm'
+                        : 'text-[#8A7060]'
+                    }`}
+                  >
+                    密码登录
+                  </button>
+                </div>
+              )}
 
               <form onSubmit={handleAuthSubmit} className="space-y-2.5">
                 {authTab === 'register' && (
@@ -695,7 +742,7 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
                   className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
                 />
 
-                {authTab === 'register' && (
+                {(authTab === 'register' || authTab === 'reset') && (
                   <div className="space-y-1.5">
                     <div className="flex gap-2">
                       <input
@@ -739,9 +786,44 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
                   minLength={6}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="登录密码，至少 6 位"
+                  placeholder={
+                    authTab === 'reset'
+                      ? '输入新密码，至少 6 位'
+                      : '登录密码，至少 6 位'
+                  }
                   className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
                 />
+
+                {authTab === 'reset' && (
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={confirmResetPwd}
+                    onChange={(e) => setConfirmResetPwd(e.target.value)}
+                    placeholder="再次确认新密码"
+                    className="cookie-input w-full rounded-[13px] px-3.5 py-2 text-[13px] font-bold"
+                  />
+                )}
+
+                {authTab === 'login' && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthTab('reset');
+                        setAuthError('');
+                        setPassword('');
+                        setConfirmResetPwd('');
+                        setCode('');
+                        setDevCodeHint('');
+                      }}
+                      className="cursor-pointer text-[12px] font-extrabold text-[#B8683C] hover:underline"
+                    >
+                      忘记密码？
+                    </button>
+                  </div>
+                )}
 
                 {authError && (
                   <div className="text-[12px] font-extrabold text-[#C84A3E]">
@@ -758,7 +840,9 @@ export function AccountSpacePage({ settings, onBack }: AccountSpacePageProps) {
                     ? '请稍候...'
                     : authTab === 'register'
                       ? '完成注册并登录'
-                      : '登录'}
+                      : authTab === 'reset'
+                        ? '确认重设密码'
+                        : '登录'}
                 </button>
               </form>
             </div>
