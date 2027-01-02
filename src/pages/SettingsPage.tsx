@@ -50,13 +50,19 @@ import {
   getCurrentActor,
   settingsRepo,
 } from '../storage/db';
-import { PHOTO_QUALITY_OPTIONS } from '../storage/mediaService';
+import {
+  PHOTO_QUALITY_OPTIONS,
+  saveImageBlob,
+  useMediaUrl,
+} from '../storage/mediaService';
 import type {
   AnniversaryColorKey,
   AnniversaryItem,
   AnniversaryMode,
   AppLanguage,
   AppSettings,
+  BgMode,
+  BgPatternKey,
   FontFamilyMode,
   FontScaleMode,
   JournalBook,
@@ -64,6 +70,14 @@ import type {
   StickerStyle,
   ThemeMode,
 } from '../types/models';
+import {
+  BG_COLOR_PRESETS,
+  BG_PATTERN_PRESETS,
+  buildBgPatternDataUrl,
+  getBgColorRawHexForPicker,
+  getBgSummaryLabel,
+  resolveBgColorHex,
+} from '../utils/backgroundPresets';
 import { getAnniversaryBannerDisplay, getTodayStr } from '../utils/dateUtils';
 import {
   canManageBookLock,
@@ -155,8 +169,15 @@ export function SettingsPage({
   } | null>(null);
   const [importMode, setImportMode] = useState<BackupImportMode>('overwrite');
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const bgFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [bgUploading, setBgUploading] = useState(false);
 
   const currentTheme: ThemeMode = settings.themeMode ?? 'light';
+  const currentBgMode: BgMode = settings.bgMode ?? 'solid';
+  const currentBgColor = settings.bgColor ?? 'cream';
+  const currentBgPattern: BgPatternKey = settings.bgPattern ?? 'cats';
+  const currentBgOverlay = settings.bgImageOverlay ?? 0.72;
+  const bgImagePreviewUrl = useMediaUrl(settings.bgImageMediaId, 'thumb');
   const currentSticker: StickerStyle = settings.stickerStyle ?? 'washi';
   const currentFontFamily: FontFamilyMode = settings.fontFamily ?? 'system';
   const currentFontScale: FontScaleMode = settings.fontScale ?? 'md';
@@ -842,35 +863,240 @@ export function SettingsPage({
             <div>
               <button
                 type="button"
-                onClick={() => toggleDropdown('themePalette')}
+                onClick={() => toggleDropdown('pageBackground')}
                 className="flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition hover:bg-[#FFF9EC]"
               >
                 <span className="text-[14px] font-extrabold text-[#4B362A]">
-                  {t('themePalette')}
+                  页面背景
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[12.5px] font-bold text-[#8A7060]">
-                    {t('themeCream')}
+                    {getBgSummaryLabel(currentBgMode, currentBgColor, currentBgPattern)}
                   </span>
                   <ChevronDown
                     className={`h-4 w-4 text-[#8A7060] transition-transform duration-200 ${
-                      openDropdown === 'themePalette' ? 'rotate-180' : ''
+                      openDropdown === 'pageBackground' ? 'rotate-180' : ''
                     }`}
                   />
                 </div>
               </button>
-              {openDropdown === 'themePalette' && (
-                <div className="animate-fade-up border-t border-dashed border-[#EFE5D7] bg-[#FAF4E8]/70 px-4 py-3">
-                  <button
-                    type="button"
-                    onClick={() => setOpenDropdown(null)}
-                    className="flex w-full cursor-pointer items-center justify-between rounded-[13px] border-[1.5px] border-[#5A4032] bg-[#FFF4CC] px-3 py-2 text-left"
-                  >
-                    <span className="text-[13px] font-extrabold text-[#4B362A]">
-                      {t('themeCream')}
-                    </span>
-                    <Check className="h-4 w-4 text-[#4B362A]" strokeWidth={2.8} />
-                  </button>
+              {openDropdown === 'pageBackground' && (
+                <div className="animate-fade-up space-y-3.5 border-t border-dashed border-[#EFE5D7] bg-[#FAF4E8]/70 px-4 py-3.5">
+                  {/* 背景类型切换：纯色 / 可爱图案 / 照片背景 */}
+                  <div className="grid grid-cols-3 gap-1.5 rounded-[14px] border border-[#DFCAB4] bg-[#FFFDF9] p-1">
+                    {(
+                      [
+                        { mode: 'solid', label: '纯色' },
+                        { mode: 'pattern', label: '可爱图案' },
+                        { mode: 'image', label: '上传照片' },
+                      ] as const
+                    ).map((tab) => {
+                      const active = currentBgMode === tab.mode;
+                      return (
+                        <button
+                          key={tab.mode}
+                          type="button"
+                          onClick={async () => {
+                            await settingsRepo.save({ bgMode: tab.mode });
+                          }}
+                          className={`cursor-pointer rounded-[10px] py-1.5 text-[12px] font-extrabold transition ${
+                            active
+                              ? 'bg-[#FFE38D] text-[#4B362A] shadow-sm'
+                              : 'text-[#8A7060]'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* 纯色色板 + 自定义色轮 */}
+                  {currentBgMode !== 'image' && (
+                    <div className="space-y-2">
+                      <span className="block text-[12px] font-extrabold text-[#6B5345]">
+                        背景底色
+                      </span>
+                      <CookieColorPicker
+                        value={currentBgColor}
+                        resolvedHex={getBgColorRawHexForPicker(currentBgColor)}
+                        swatches={BG_COLOR_PRESETS.map((preset) => ({
+                          key: preset.key,
+                          label: preset.label,
+                          color: preset.swatch,
+                        }))}
+                        minLightness={74}
+                        maxLightness={97}
+                        onChange={(nextVal) => {
+                          void settingsRepo.save({ bgColor: nextVal });
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {/* 可爱预设图案画廊 */}
+                  {currentBgMode === 'pattern' && (
+                    <div className="space-y-2">
+                      <span className="block text-[12px] font-extrabold text-[#6B5345]">
+                        手绘底纹图案
+                      </span>
+                      <div className="grid grid-cols-3 gap-2">
+                        {BG_PATTERN_PRESETS.map((pat) => {
+                          const active = currentBgPattern === pat.key;
+                          const bgTile = buildBgPatternDataUrl(pat.key, isDark);
+                          const baseHex = resolveBgColorHex(currentBgColor, isDark);
+                          return (
+                            <button
+                              key={pat.key}
+                              type="button"
+                              onClick={() => {
+                                void settingsRepo.save({
+                                  bgMode: 'pattern',
+                                  bgPattern: pat.key,
+                                });
+                              }}
+                              className={`cursor-pointer overflow-hidden rounded-[14px] border-[1.8px] text-center transition ${
+                                active
+                                  ? 'border-[#5A4032] shadow-[0_2px_0_#D8C2A8]'
+                                  : 'border-[#DFCAB4]'
+                              }`}
+                            >
+                              <div
+                                className="h-14 w-full"
+                                style={{
+                                  backgroundColor: baseHex,
+                                  backgroundImage: bgTile.image,
+                                  backgroundSize: bgTile.size,
+                                }}
+                              />
+                              <div
+                                className={`py-1 text-[11px] font-extrabold ${
+                                  active
+                                    ? 'bg-[#FFE38D] text-[#4B362A]'
+                                    : 'bg-[#FFFDF9] text-[#6B5345]'
+                                }`}
+                              >
+                                {pat.label}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 自定义图片背景 */}
+                  {currentBgMode === 'image' && (
+                    <div className="space-y-2.5">
+                      <input
+                        ref={bgFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          setBgUploading(true);
+                          try {
+                            const saved = await saveImageBlob(file, undefined, 'balanced');
+                            await settingsRepo.save({
+                              bgMode: 'image',
+                              bgImageMediaId: saved.id,
+                            });
+                            showToast('背景照片已更新');
+                          } catch {
+                            showToast('读取照片失败，请重试');
+                          } finally {
+                            setBgUploading(false);
+                          }
+                        }}
+                      />
+
+                      {bgImagePreviewUrl ? (
+                        <div className="relative h-28 w-full overflow-hidden rounded-[16px] border-[1.6px] border-[#DFCAB4]">
+                          <img
+                            src={bgImagePreviewUrl}
+                            alt="背景预览"
+                            className="h-full w-full object-cover"
+                          />
+                          <div
+                            className="absolute inset-0 flex items-center justify-center"
+                            style={{
+                              backgroundColor: isDark
+                                ? `rgba(29, 23, 20, ${currentBgOverlay})`
+                                : `rgba(252, 245, 232, ${currentBgOverlay})`,
+                            }}
+                          >
+                            <span className="rounded-full border border-[#DFCAB4] bg-[#FFFDF9]/90 px-3 py-1 text-[11.5px] font-extrabold text-[#4B362A]">
+                              卡片文字清晰预览
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded-[14px] border border-dashed border-[#DFCAB4] bg-[#FFFDF9] px-3 py-4 text-center text-[12px] font-bold text-[#8A7060]">
+                          从相册选一张喜欢的壁纸或合照作为背景
+                        </div>
+                      )}
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={bgUploading}
+                          onClick={() => bgFileInputRef.current?.click()}
+                          className="cookie-btn-sm flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[#FFE38D] py-2 text-[12.5px] font-extrabold text-[#4B362A] disabled:opacity-60"
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>
+                            {bgUploading
+                              ? '处理中...'
+                              : bgImagePreviewUrl
+                                ? '更换照片'
+                                : '选择背景照片'}
+                          </span>
+                        </button>
+                        {settings.bgImageMediaId && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await settingsRepo.save({
+                                bgMode: 'solid',
+                                bgImageMediaId: undefined,
+                              });
+                              showToast('已恢复纯色背景');
+                            }}
+                            className="cookie-btn-soft inline-flex items-center justify-center gap-1 rounded-full bg-[#FFFDF9] px-3.5 py-2 text-[12px] font-extrabold text-[#B84A3E]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>清除</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {bgImagePreviewUrl && (
+                        <div className="space-y-1 rounded-[12px] border border-[#E5D3BE] bg-[#FFFDF9] px-3 py-2.5">
+                          <div className="flex items-center justify-between text-[11.5px] font-extrabold text-[#6B5345]">
+                            <span>柔化遮罩浓淡</span>
+                            <span className="font-journal-num">
+                              {Math.round(currentBgOverlay * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={35}
+                            max={90}
+                            step={1}
+                            value={Math.round(currentBgOverlay * 100)}
+                            onChange={(e) => {
+                              const nextVal = Number(e.target.value) / 100;
+                              void settingsRepo.save({ bgImageOverlay: nextVal });
+                            }}
+                            className="w-full accent-[#E88373]"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

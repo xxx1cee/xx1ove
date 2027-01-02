@@ -12,7 +12,11 @@ import type {
   QuickNote,
 } from '../types/models';
 import { db, settingsRepo } from './db';
-import { saveRestoredMediaBlob } from './mediaService';
+import {
+  PREVIEW_ONLY_HASH_MARKER,
+  saveFastPreviewMediaBlob,
+  saveRestoredMediaBlob,
+} from './mediaService';
 
 export const PRODUCTION_CLOUD_SYNC_URL = 'https://sync.xx1ove.dpdns.org';
 export const LEGACY_WORKERS_DEV_URL =
@@ -25,6 +29,138 @@ export const DEFAULT_CLOUD_SYNC_URL =
   PRODUCTION_CLOUD_SYNC_URL;
 
 const CHUNK_BYTE_SIZE = 750 * 1024; // 750 KB/片，base64 后约 1.0 MB，绝大多数照片 1 片传完且安全低于 D1 单行 2 MB 上限
+const THUMB_RELAY_PREFIX = '__thumb__';
+const PREVIEW_THRESHOLD_BYTES = 120 * 1024; // 超过 120 KB 的照片先秒传缩略图预览，后台再补高清原图
+
+export interface CoupleSyncSocketHandle {
+  dispose: () => void;
+}
+
+/**
+ * 建立 Cloudflare 免费 Durable Object 休眠 WebSocket 长连接：
+ * - 伴侣一保存，服务端 0 等待广播 sync_nudge，客户端立刻静默拉取（约 1 秒到达）
+ * - 断线自动退避重连，后台切走时暂停心跳省电，失败自动无感回退到定时轮询
+ */
+export function connectCoupleSyncSocket(
+  serverUrl: string,
+  token: string,
+  onNudge: () => void,
+  onStatusChange?: (connected: boolean) => void,
+): CoupleSyncSocketHandle {
+  if (typeof WebSocket === 'undefined') {
+    onStatusChange?.(false);
+    return { dispose: () => {} };
+  }
+
+  const base = normalizeUrl(serverUrl)
+    .replace(/^https:\/\//i, 'wss://')
+    .replace(/^http:\/\//i, 'ws://');
+  const wsUrl = `${base}/api/sync/ws?token=${encodeURIComponent(token)}`;
+
+  let disposed = false;
+  let ws: WebSocket | null = null;
+  let reconnectTimer: number | null = null;
+  let pingTimer: number | null = null;
+  let attempt = 0;
+
+  const clearTimers = () => {
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (pingTimer !== null) {
+      window.clearInterval(pingTimer);
+      pingTimer = null;
+    }
+  };
+
+  const scheduleReconnect = () => {
+    if (disposed) return;
+    const delays = [2000, 4000, 8000, 15000, 25000];
+    const delay = delays[Math.min(attempt, delays.length - 1)];
+    attempt += 1;
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, delay);
+  };
+
+  const connect = () => {
+    if (disposed) return;
+    clearTimers();
+    try {
+      const socket = new WebSocket(wsUrl);
+      ws = socket;
+
+      socket.onopen = () => {
+        if (disposed || ws !== socket) return;
+        attempt = 0;
+        onStatusChange?.(true);
+        pingTimer = window.setInterval(() => {
+          if (
+            socket.readyState === WebSocket.OPEN &&
+            document.visibilityState === 'visible'
+          ) {
+            try {
+              socket.send('ping');
+            } catch {
+              // ignore
+            }
+          }
+        }, 45_000);
+      };
+
+      socket.onmessage = (ev) => {
+        if (disposed || typeof ev.data !== 'string') return;
+        if (ev.data === 'pong') return;
+        try {
+          const parsed = JSON.parse(ev.data) as { type?: string };
+          if (parsed.type === 'sync_nudge') {
+            onNudge();
+          }
+        } catch {
+          // ignore non-json frames
+        }
+      };
+
+      socket.onclose = () => {
+        if (ws === socket) ws = null;
+        clearTimers();
+        onStatusChange?.(false);
+        scheduleReconnect();
+      };
+
+      socket.onerror = () => {
+        try {
+          socket.close();
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      onStatusChange?.(false);
+      scheduleReconnect();
+    }
+  };
+
+  connect();
+
+  return {
+    dispose: () => {
+      disposed = true;
+      clearTimers();
+      onStatusChange?.(false);
+      if (ws) {
+        try {
+          ws.close(1000, 'dispose');
+        } catch {
+          // ignore
+        }
+        ws = null;
+      }
+    },
+  };
+}
 
 export interface CloudUserInfo {
   id: string;
@@ -1172,82 +1308,177 @@ async function executeCoupleRelaySync(
   const ackMediaIds: string[] = [];
 
   const pendingMediaList = Array.from(pendingMediaMap.values());
+  // 优先下载轻量缩略图预览（~30KB 秒出画面），再并发下载高清原图无缝升级
+  const pendingThumbList = pendingMediaList.filter((pm) =>
+    pm.mediaId.startsWith(THUMB_RELAY_PREFIX),
+  );
+  const pendingFullList = pendingMediaList.filter(
+    (pm) => !pm.mediaId.startsWith(THUMB_RELAY_PREFIX),
+  );
   const outgoingMediaList = Array.from(referencedMediaToSend).filter(
     (mid) => !relayedSet.has(mid) && !pendingMediaMap.has(mid),
   );
 
-  await Promise.all([
-    // 4a. 并发下载伴侣发来的照片
-    runWithConcurrency(pendingMediaList, 3, async (pm) => {
-      try {
-        const existingLocal = await db.media.get(pm.mediaId);
-        if (!existingLocal) {
-          const dl = await apiFetch<{
-            ok: boolean;
-            mediaId: string;
-            mimeType: string;
-            chunks: string[];
-          }>(serverUrl, `/api/sync/media/${encodeURIComponent(pm.mediaId)}`, {
-            token,
-            timeoutMs: 35_000,
-          });
-          if (!dl.chunks || dl.chunks.length === 0) {
-            failedMedia += 1;
-            return;
-          }
-          const parts = dl.chunks.map((c) => base64ToUint8(c));
-          const totalBytes = parts.reduce((acc, p) => acc + p.byteLength, 0);
-          const merged = new Uint8Array(totalBytes);
-          let offset = 0;
-          for (const p of parts) {
-            merged.set(p, offset);
-            offset += p.byteLength;
-          }
-          const blob = new Blob([merged], { type: dl.mimeType || 'image/jpeg' });
-          await saveRestoredMediaBlob(dl.mediaId, blob, dl.mimeType);
-          receivedMedia += 1;
-        }
-        ackMediaIds.push(pm.mediaId);
-        relayedSet.add(pm.mediaId);
-      } catch {
-        failedMedia += 1;
-      }
-    }),
+  const downloadMediaBytes = async (mediaId: string) => {
+    const dl = await apiFetch<{
+      ok: boolean;
+      mediaId: string;
+      mimeType: string;
+      chunks: string[];
+    }>(serverUrl, `/api/sync/media/${encodeURIComponent(mediaId)}`, {
+      token,
+      timeoutMs: 35_000,
+    });
+    if (!dl.chunks || dl.chunks.length === 0) return null;
+    const parts = dl.chunks.map((c) => base64ToUint8(c));
+    const totalBytes = parts.reduce((acc, p) => acc + p.byteLength, 0);
+    const merged = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const p of parts) {
+      merged.set(p, offset);
+      offset += p.byteLength;
+    }
+    return {
+      mimeType: dl.mimeType || 'image/jpeg',
+      blob: new Blob([merged], { type: dl.mimeType || 'image/jpeg' }),
+    };
+  };
 
-    // 4b. 并发上传本机尚未中转的新照片
-    runWithConcurrency(outgoingMediaList, 3, async (mid) => {
-      try {
+  await Promise.all([
+    // 4a. 下载伴侣发来的照片：先秒收缩略图立刻显现卡片，再并发收高清原图无缝替换
+    (async () => {
+      await runWithConcurrency(pendingThumbList, 4, async (pm) => {
+        try {
+          const realId = pm.mediaId.slice(THUMB_RELAY_PREFIX.length);
+          const existingLocal = await db.media.get(realId);
+          if (!existingLocal) {
+            const downloaded = await downloadMediaBytes(pm.mediaId);
+            if (downloaded) {
+              await saveFastPreviewMediaBlob(
+                realId,
+                downloaded.blob,
+                downloaded.mimeType,
+              );
+            }
+          }
+          ackMediaIds.push(pm.mediaId);
+        } catch {
+          // 预览图下载失败不阻断高清图下载
+        }
+      });
+
+      await runWithConcurrency(pendingFullList, 3, async (pm) => {
+        try {
+          const existingLocal = await db.media.get(pm.mediaId);
+          const needsFullUpgrade =
+            !existingLocal ||
+            existingLocal.contentHash === PREVIEW_ONLY_HASH_MARKER;
+          if (needsFullUpgrade) {
+            const downloaded = await downloadMediaBytes(pm.mediaId);
+            if (!downloaded) {
+              failedMedia += 1;
+              return;
+            }
+            await saveRestoredMediaBlob(
+              pm.mediaId,
+              downloaded.blob,
+              downloaded.mimeType,
+            );
+            receivedMedia += 1;
+          }
+          ackMediaIds.push(pm.mediaId);
+          relayedSet.add(pm.mediaId);
+        } catch {
+          failedMedia += 1;
+        }
+      });
+    })(),
+
+    // 4b. 上传本机新照片：大图先秒传 ~30KB 缩略图让对方 1 秒出图，紧接着并发传高清原图
+    (async () => {
+      const assetsToUpload: Array<{
+        id: string;
+        blob: Blob;
+        thumbBlob: Blob;
+        mimeType: string;
+        contentHash?: string;
+      }> = [];
+      for (const mid of outgoingMediaList) {
         const asset = await db.media.get(mid);
-        if (!asset) return;
-        const buf = new Uint8Array(await asset.blob.arrayBuffer());
-        const totalChunks = Math.max(1, Math.ceil(buf.byteLength / CHUNK_BYTE_SIZE));
-        const chunkIndices = Array.from({ length: totalChunks }, (_, i) => i);
-        await runWithConcurrency(chunkIndices, 2, async (idx) => {
-          const slice = buf.subarray(
-            idx * CHUNK_BYTE_SIZE,
-            Math.min(buf.byteLength, (idx + 1) * CHUNK_BYTE_SIZE),
-          );
+        if (asset && asset.contentHash !== PREVIEW_ONLY_HASH_MARKER) {
+          assetsToUpload.push(asset);
+        }
+      }
+
+      // 第一阶段：大图先秒发轻量缩略图（单片 ~30KB）
+      await runWithConcurrency(assetsToUpload, 4, async (asset) => {
+        if (
+          asset.blob.size <= PREVIEW_THRESHOLD_BYTES ||
+          !asset.thumbBlob ||
+          asset.thumbBlob.size >= asset.blob.size * 0.65
+        ) {
+          return;
+        }
+        const thumbRelayId = `${THUMB_RELAY_PREFIX}${asset.id}`;
+        if (relayedSet.has(thumbRelayId)) return;
+        try {
+          const tBuf = new Uint8Array(await asset.thumbBlob.arrayBuffer());
+          if (tBuf.byteLength > CHUNK_BYTE_SIZE) return;
           await apiFetch(serverUrl, '/api/sync/media/upload', {
             method: 'POST',
             token,
-            timeoutMs: 35_000,
+            timeoutMs: 15_000,
             body: {
-              mediaId: asset.id,
-              mimeType: asset.mimeType || 'image/jpeg',
-              contentHash: asset.contentHash,
-              totalChunks,
-              chunkIndex: idx,
-              totalSize: buf.byteLength,
-              dataBase64: uint8ToBase64(slice),
+              mediaId: thumbRelayId,
+              mimeType: asset.thumbBlob.type || 'image/jpeg',
+              totalChunks: 1,
+              chunkIndex: 0,
+              totalSize: tBuf.byteLength,
+              dataBase64: uint8ToBase64(tBuf),
             },
           });
-        });
-        relayedSet.add(mid);
-        sentMedia += 1;
-      } catch {
-        failedMedia += 1;
-      }
-    }),
+          relayedSet.add(thumbRelayId);
+        } catch {
+          // 预览上传失败直接继续传高清原图
+        }
+      });
+
+      // 第二阶段：3 路并发传高清原图
+      await runWithConcurrency(assetsToUpload, 3, async (asset) => {
+        try {
+          const buf = new Uint8Array(await asset.blob.arrayBuffer());
+          const totalChunks = Math.max(
+            1,
+            Math.ceil(buf.byteLength / CHUNK_BYTE_SIZE),
+          );
+          const chunkIndices = Array.from({ length: totalChunks }, (_, i) => i);
+          await runWithConcurrency(chunkIndices, 2, async (idx) => {
+            const slice = buf.subarray(
+              idx * CHUNK_BYTE_SIZE,
+              Math.min(buf.byteLength, (idx + 1) * CHUNK_BYTE_SIZE),
+            );
+            await apiFetch(serverUrl, '/api/sync/media/upload', {
+              method: 'POST',
+              token,
+              timeoutMs: 35_000,
+              body: {
+                mediaId: asset.id,
+                mimeType: asset.mimeType || 'image/jpeg',
+                contentHash: asset.contentHash,
+                totalChunks,
+                chunkIndex: idx,
+                totalSize: buf.byteLength,
+                dataBase64: uint8ToBase64(slice),
+              },
+            });
+          });
+          relayedSet.add(asset.id);
+          sentMedia += 1;
+        } catch {
+          failedMedia += 1;
+        }
+      });
+    })(),
   ]);
 
   // 5. 一次批量请求签收焚毁已落盘的所有中转照片

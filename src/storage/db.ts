@@ -3,6 +3,8 @@ import type {
   AnniversaryColorKey,
   AppLanguage,
   AppSettings,
+  BgMode,
+  BgPatternKey,
   FontFamilyMode,
   FontScaleMode,
   JournalBook,
@@ -301,6 +303,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   activeJournalId: DEFAULT_JOURNAL_ID,
   photoQuality: 'balanced',
   themeMode: 'light',
+  bgMode: 'solid',
+  bgColor: 'cream',
+  bgPattern: 'cats',
+  bgImageOverlay: 0.72,
   stickerStyle: 'washi',
   fontFamily: 'system',
   fontScale: 'md',
@@ -413,6 +419,35 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
       ? raw.themeMode
       : 'light';
 
+  const validBgMode: BgMode =
+    raw.bgMode === 'pattern' || raw.bgMode === 'image' || raw.bgMode === 'solid'
+      ? raw.bgMode
+      : 'solid';
+
+  const validPatterns: BgPatternKey[] = [
+    'cats',
+    'dots',
+    'paws',
+    'hearts',
+    'grid',
+    'clouds',
+  ];
+  const validBgPattern: BgPatternKey =
+    raw.bgPattern && validPatterns.includes(raw.bgPattern)
+      ? raw.bgPattern
+      : 'cats';
+
+  const validBgColor =
+    typeof raw.bgColor === 'string' && raw.bgColor.trim().length > 0
+      ? raw.bgColor.trim()
+      : 'cream';
+
+  const validBgImageOverlay =
+    typeof raw.bgImageOverlay === 'number' &&
+    Number.isFinite(raw.bgImageOverlay)
+      ? Math.min(0.92, Math.max(0.3, raw.bgImageOverlay))
+      : 0.72;
+
   const validStickerStyle: StickerStyle =
     raw.stickerStyle === 'minimal' ||
     raw.stickerStyle === 'none' ||
@@ -458,6 +493,11 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
     activeJournalId: activeJournal.id,
     photoQuality: validPhotoQuality,
     themeMode: validThemeMode,
+    bgMode: validBgMode,
+    bgColor: validBgColor,
+    bgPattern: validBgPattern,
+    bgImageMediaId: raw.bgImageMediaId || undefined,
+    bgImageOverlay: validBgImageOverlay,
     stickerStyle: validStickerStyle,
     fontFamily: validFontFamily,
     fontScale: validFontScale,
@@ -558,6 +598,9 @@ export async function cleanupOrphanMedia(candidateIds: Iterable<string>): Promis
     for (const j of settingsRow.journals) {
       if (j.coverMediaId) used.add(j.coverMediaId);
     }
+  }
+  if (settingsRow?.bgImageMediaId) {
+    used.add(settingsRow.bgImageMediaId);
   }
   for (const mid of candidates) {
     if (!used.has(mid)) {

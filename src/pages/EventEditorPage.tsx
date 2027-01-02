@@ -27,6 +27,53 @@ interface EventEditorPageProps {
   onSave: (event: JournalEvent) => Promise<void>;
 }
 
+const EVENT_DRAFT_STORAGE_KEY = 'xx1ove_new_event_draft_v1';
+
+interface StoredEventDraft {
+  journalId?: string;
+  title: string;
+  calendarLabel: string;
+  startDate: string;
+  endDate: string;
+  isMultiDay: boolean;
+  summary: string;
+  content: string;
+  location: string;
+  mediaIds: string[];
+  photoNotes: Record<string, string>;
+  coverMediaId?: string;
+  accentColor: string;
+  savedAt: number;
+}
+
+function loadStoredDraft(journalId?: string): StoredEventDraft | null {
+  try {
+    const raw = localStorage.getItem(EVENT_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredEventDraft;
+    if ((parsed.journalId || 'journal_default') !== (journalId || 'journal_default')) {
+      return null;
+    }
+    const hasContent =
+      Boolean(parsed.title?.trim()) ||
+      Boolean(parsed.summary?.trim()) ||
+      Boolean(parsed.content?.trim()) ||
+      Boolean(parsed.location?.trim()) ||
+      (Array.isArray(parsed.mediaIds) && parsed.mediaIds.length > 0);
+    return hasContent ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearStoredDraft(): void {
+  try {
+    localStorage.removeItem(EVENT_DRAFT_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 export function EventEditorPage({
   initialDraft,
   isEditing,
@@ -35,26 +82,41 @@ export function EventEditorPage({
   onCancel,
   onSave,
 }: EventEditorPageProps) {
-  const [title, setTitle] = useState(initialDraft.title);
-  const [calendarLabel, setCalendarLabel] = useState(initialDraft.calendarLabel);
-  const [startDate, setStartDate] = useState(initialDraft.startDate);
-  const [endDate, setEndDate] = useState(initialDraft.endDate);
-  const [isMultiDay, setIsMultiDay] = useState(
-    Boolean(initialDraft.endDate && initialDraft.endDate > initialDraft.startDate),
+  const canAutoDraft = !isEditing && !initialDraft.sourcePlanId;
+  const restoredDraftRef = useRef<StoredEventDraft | null>(
+    canAutoDraft ? loadStoredDraft(initialDraft.journalId) : null,
   );
-  const [summary, setSummary] = useState(initialDraft.summary);
-  const [content, setContent] = useState(initialDraft.content);
-  const [location, setLocation] = useState(initialDraft.location);
-  const [mediaIds, setMediaIds] = useState<string[]>(initialDraft.mediaIds);
+  const restored = restoredDraftRef.current;
+
+  const [title, setTitle] = useState(restored?.title ?? initialDraft.title);
+  const [calendarLabel, setCalendarLabel] = useState(
+    restored?.calendarLabel ?? initialDraft.calendarLabel,
+  );
+  const [startDate, setStartDate] = useState(
+    restored?.startDate ?? initialDraft.startDate,
+  );
+  const [endDate, setEndDate] = useState(restored?.endDate ?? initialDraft.endDate);
+  const [isMultiDay, setIsMultiDay] = useState(
+    restored
+      ? Boolean(restored.isMultiDay)
+      : Boolean(initialDraft.endDate && initialDraft.endDate > initialDraft.startDate),
+  );
+  const [summary, setSummary] = useState(restored?.summary ?? initialDraft.summary);
+  const [content, setContent] = useState(restored?.content ?? initialDraft.content);
+  const [location, setLocation] = useState(restored?.location ?? initialDraft.location);
+  const [mediaIds, setMediaIds] = useState<string[]>(
+    restored?.mediaIds ?? initialDraft.mediaIds,
+  );
   const [photoNotes, setPhotoNotes] = useState<Record<string, string>>(
-    initialDraft.photoNotes ?? {},
+    restored?.photoNotes ?? initialDraft.photoNotes ?? {},
   );
   const [coverMediaId, setCoverMediaId] = useState<string | undefined>(
-    initialDraft.coverMediaId ?? initialDraft.mediaIds[0],
+    restored?.coverMediaId ?? initialDraft.coverMediaId ?? initialDraft.mediaIds[0],
   );
   const [accentColor, setAccentColor] = useState(
-    initialDraft.accentColor ?? MORANDI_ACCENTS[0],
+    restored?.accentColor ?? initialDraft.accentColor ?? MORANDI_ACCENTS[0],
   );
+  const [restoredDraftBanner, setRestoredDraftBanner] = useState(Boolean(restored));
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
   const [replacingMediaId, setReplacingMediaId] = useState<string | null>(null);
@@ -285,6 +347,7 @@ export function EventEditorPage({
         updatedAt: now,
       };
       await onSave(event);
+      if (canAutoDraft) clearStoredDraft();
       if (discardedMediaIdsRef.current.size > 0) {
         await cleanupOrphanMedia(discardedMediaIdsRef.current);
       }
@@ -299,8 +362,63 @@ export function EventEditorPage({
     await performSave();
   };
 
+  // 新建手账草稿自动暂存（防误划退/切后台丢失，保存或明确放弃后立即清除）
+  useEffect(() => {
+    if (!canAutoDraft) return;
+    const timer = window.setTimeout(() => {
+      const hasAny =
+        Boolean(title.trim()) ||
+        Boolean(summary.trim()) ||
+        Boolean(content.trim()) ||
+        Boolean(location.trim()) ||
+        mediaIds.length > 0;
+      if (!hasAny) {
+        clearStoredDraft();
+        return;
+      }
+      try {
+        const draft: StoredEventDraft = {
+          journalId: initialDraft.journalId,
+          title,
+          calendarLabel,
+          startDate,
+          endDate,
+          isMultiDay,
+          summary,
+          content,
+          location,
+          mediaIds,
+          photoNotes,
+          coverMediaId,
+          accentColor,
+          savedAt: Date.now(),
+        };
+        localStorage.setItem(EVENT_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+      } catch {
+        // ignore quota errors
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [
+    canAutoDraft,
+    initialDraft.journalId,
+    title,
+    calendarLabel,
+    startDate,
+    endDate,
+    isMultiDay,
+    summary,
+    content,
+    location,
+    mediaIds,
+    photoNotes,
+    coverMediaId,
+    accentColor,
+  ]);
+
   const discardAndExit = () => {
     setUnsavedConfirmOpen(false);
+    if (canAutoDraft) clearStoredDraft();
     if (sessionAddedMediaIdsRef.current.size > 0) {
       void cleanupOrphanMedia(sessionAddedMediaIdsRef.current);
     }
@@ -351,6 +469,34 @@ export function EventEditorPage({
       </header>
 
       <div className="space-y-5 px-4 pt-4">
+        {restoredDraftBanner && (
+          <div className="flex items-center justify-between gap-2 rounded-[16px] border-[1.6px] border-[#DFBE68] bg-[#FFF4CC] px-3.5 py-2 text-[12px] font-bold text-[#5D431E]">
+            <span>已恢复上次未保存的草稿</span>
+            <button
+              type="button"
+              onClick={() => {
+                clearStoredDraft();
+                setTitle(initialDraft.title);
+                setCalendarLabel(initialDraft.calendarLabel);
+                setStartDate(initialDraft.startDate);
+                setEndDate(initialDraft.endDate);
+                setIsMultiDay(initialIsMultiDay);
+                setSummary(initialDraft.summary);
+                setContent(initialDraft.content);
+                setLocation(initialDraft.location);
+                setMediaIds(initialDraft.mediaIds);
+                setPhotoNotes(initialDraft.photoNotes ?? {});
+                setCoverMediaId(initialDraft.coverMediaId ?? initialDraft.mediaIds[0]);
+                setAccentColor(initialDraft.accentColor ?? MORANDI_ACCENTS[0]);
+                setRestoredDraftBanner(false);
+              }}
+              className="shrink-0 cursor-pointer rounded-full bg-[#FFFDF9] px-2.5 py-0.5 text-[11px] font-extrabold text-[#B84A3E]"
+            >
+              清空草稿
+            </button>
+          </div>
+        )}
+
         {fromPlanTitle && (
           <div className="flex items-center gap-2 rounded-[16px] border-[1.6px] border-[#DFBE68] bg-[#FFF4CC] px-3.5 py-2.5 text-[12.5px] font-bold text-[#5D431E]">
             <CuteMiniHeart className="h-4 w-4 shrink-0" />

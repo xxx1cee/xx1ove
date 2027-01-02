@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { DEFAULT_CLOUD_SYNC_URL } from './cloudSyncService';
 
-export const BUNDLED_APP_VERSION = '1.0.2';
+export const BUNDLED_APP_VERSION = '1.0.3';
 
 export interface ReleaseAssetInfo {
   name: string;

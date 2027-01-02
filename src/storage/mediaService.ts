@@ -293,8 +293,53 @@ export async function saveImageBlobsBatch(
   return results;
 }
 
+export const PREVIEW_ONLY_HASH_MARKER = '__preview_only__';
+
 /**
- * ZIP 恢复专用：0 次重压、原封不动保存原 Blob，仅解码一次生成缩略图并计算哈希
+ * 同步极速预览专用：先将 ~30KB 缩略图立即写入本机让伴侣秒见画面，
+ * 等高清原图随后到达时由 saveRestoredMediaBlob 无缝升级替换。
+ */
+export async function saveFastPreviewMediaBlob(
+  id: string,
+  thumbBlob: Blob,
+  mimeType?: string,
+): Promise<boolean> {
+  const existing = await db.media.get(id);
+  if (existing && existing.contentHash !== PREVIEW_ONLY_HASH_MARKER) {
+    return false;
+  }
+  const normalizedBlob =
+    mimeType && thumbBlob.type !== mimeType
+      ? new Blob([thumbBlob], { type: mimeType })
+      : thumbBlob;
+  let width = 640;
+  let height = 480;
+  try {
+    const decoded = await decodeImageSource(normalizedBlob);
+    width = decoded.width;
+    height = decoded.height;
+    decoded.release();
+  } catch {
+    // 保留默认尺寸兜底
+  }
+  const asset: MediaAsset = {
+    id,
+    blob: normalizedBlob,
+    thumbBlob: normalizedBlob,
+    width,
+    height,
+    mimeType: normalizedBlob.type || mimeType || 'image/jpeg',
+    size: normalizedBlob.size,
+    contentHash: PREVIEW_ONLY_HASH_MARKER,
+    createdAt: Date.now(),
+  };
+  await db.media.put(asset);
+  notifyMediaSaved(id);
+  return true;
+}
+
+/**
+ * ZIP 恢复与高清同步专用：0 次重压、原封不动保存原 Blob，仅解码一次生成缩略图并计算哈希
  */
 export async function saveRestoredMediaBlob(
   id: string,

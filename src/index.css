@@ -51,11 +51,12 @@
   }
 }
 
-/* 奶油饼干手账纸底纹 */
+/* 奶油手账底纸（默认清爽纯色，可通过「外观 → 页面背景」自定义纯色、可爱手绘图案或照片背景） */
 .cream-paper {
-  background-color: var(--bg-canvas);
-  background-image: radial-gradient(rgba(112, 82, 58, 0.12) 1.2px, transparent 1.2px);
-  background-size: 18px 18px;
+  background-color: var(--app-bg-color, var(--bg-canvas));
+  background-image: var(--app-bg-image, none);
+  background-size: var(--app-bg-size, auto);
+  background-repeat: repeat;
 }
 
 /* =========================================================
@@ -430,8 +431,10 @@ html[data-theme='dark'] {
 }
 
 html[data-theme='dark'] .cream-paper {
-  background-color: #1D1714;
-  background-image: radial-gradient(rgba(232, 207, 180, 0.1) 1.2px, transparent 1.2px);
+  background-color: var(--app-bg-color, #1D1714);
+  background-image: var(--app-bg-image, none);
+  background-size: var(--app-bg-size, auto);
+  background-repeat: repeat;
 }
 
 html[data-theme='dark'] .cookie-shell {

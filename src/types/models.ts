@@ -2,6 +2,8 @@ export type ActiveTab = 'events' | 'calendar' | 'plans' | 'profile';
 
 export type PhotoQualityMode = 'balanced' | 'original' | 'compact';
 export type ThemeMode = 'light' | 'dark' | 'system';
+export type BgMode = 'solid' | 'pattern' | 'image';
+export type BgPatternKey = 'cats' | 'dots' | 'paws' | 'hearts' | 'grid' | 'clouds';
 export type StickerStyle = 'washi' | 'minimal' | 'none';
 export type FontFamilyMode = 'system' | 'rounded' | 'serif';
 export type FontScaleMode = 'sm' | 'md' | 'lg';
@@ -273,6 +275,11 @@ export interface AppSettings {
   activeJournalId: string;
   photoQuality?: PhotoQualityMode;
   themeMode?: ThemeMode;
+  bgMode?: BgMode;
+  bgColor?: string;
+  bgPattern?: BgPatternKey;
+  bgImageMediaId?: string;
+  bgImageOverlay?: number;
   stickerStyle?: StickerStyle;
   fontFamily?: FontFamilyMode;
   fontScale?: FontScaleMode;

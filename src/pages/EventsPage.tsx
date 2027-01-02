@@ -1,4 +1,13 @@
-import { ArrowLeft, Heart, Images, MapPin, MessageCircle, Plus } from 'lucide-react';
+import {
+  ArrowLeft,
+  Heart,
+  Images,
+  MapPin,
+  MessageCircle,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AuthorStamp, PartnerUpdatesCard } from '../components/CollabWidgets';
 import {
@@ -107,6 +116,8 @@ export function EventsPage({
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [activeMonthKey, setActiveMonthKey] = useState<string>('');
   const [railExpanded, setRailExpanded] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const monthElRefs = useRef<Record<string, HTMLElement | null>>({});
   const yearElRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -150,7 +161,22 @@ export function EventsPage({
   // 仅在完全没有任何纪念日时显示快捷引导；若用户已有纪念日并主动选了「不显示」，则彻底隐藏顶部纪念日胶囊
   const showEmptyAddBanner = settings.anniversaries.length === 0;
 
-  const yearGroups = useMemo(() => groupEventsByYear(events), [events]);
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredEvents = useMemo(() => {
+    if (!normalizedSearch) return events;
+    return events.filter((ev) => {
+      const notesJoined = ev.photoNotes
+        ? Object.values(ev.photoNotes).join(' ')
+        : '';
+      const haystack = `${ev.title} ${ev.summary} ${ev.content} ${ev.location ?? ''} ${ev.calendarLabel ?? ''} ${notesJoined}`.toLowerCase();
+      return haystack.includes(normalizedSearch);
+    });
+  }, [events, normalizedSearch]);
+
+  const yearGroups = useMemo(
+    () => groupEventsByYear(filteredEvents),
+    [filteredEvents],
+  );
 
   const activeYearGroup = useMemo(
     () => yearGroups.find((y) => y.year === selectedYear),
@@ -429,45 +455,46 @@ export function EventsPage({
         </div>
       )}
 
-      {/* 顶部筛选：年份按钮下方带异色小字篇数 */}
-      {yearGroups.length > 0 && (
+      {/* 顶部筛选：年份按钮下方带异色小字篇数 + 轻量搜索入口 */}
+      {(events.length > 0 || searchOpen) && (
         <div className="px-4 pb-2 pt-1">
-          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={() => handleSelectYearPill('all')}
-              className={`cookie-btn-sm flex shrink-0 flex-col items-center justify-center rounded-[15px] px-3.5 py-1.5 leading-none ${
-                selectedYear === 'all'
-                  ? 'bg-[#FFA495] text-[#4B362A]'
-                  : 'bg-[#FFFDF9] text-[#5B4539]'
-              }`}
-            >
-              <span className="text-[12px] font-extrabold">全部</span>
-              <span
-                className={`mt-1 font-journal-num text-[9.5px] font-black ${
-                  selectedYear === 'all' ? 'text-[#FFF9EC]' : 'text-[#DF7A6F]'
+          <div className="flex items-center gap-2">
+            <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => handleSelectYearPill('all')}
+                className={`cookie-btn-sm flex shrink-0 flex-col items-center justify-center rounded-[15px] px-3.5 py-1.5 leading-none ${
+                  selectedYear === 'all'
+                    ? 'bg-[#FFA495] text-[#4B362A]'
+                    : 'bg-[#FFFDF9] text-[#5B4539]'
                 }`}
               >
-                {events.length} 篇
-              </span>
-            </button>
-
-            {yearGroups.map((yg) => {
-              const isSelected = selectedYear === yg.year;
-              return (
-                <button
-                  key={yg.year}
-                  type="button"
-                  onClick={() => handleSelectYearPill(yg.year)}
-                  className={`cookie-btn-sm flex shrink-0 flex-col items-center justify-center rounded-[15px] px-3.5 py-1.5 leading-none ${
-                    isSelected
-                      ? 'bg-[#FFA495] text-[#4B362A]'
-                      : 'bg-[#FFFDF9] text-[#5B4539]'
+                <span className="text-[12px] font-extrabold">全部</span>
+                <span
+                  className={`mt-1 font-journal-num text-[9.5px] font-black ${
+                    selectedYear === 'all' ? 'text-[#FFF9EC]' : 'text-[#DF7A6F]'
                   }`}
                 >
-                  <span className="font-journal-num text-[12px] font-extrabold">
-                    {yg.year}年
-                  </span>
+                  {filteredEvents.length} 篇
+                </span>
+              </button>
+
+              {yearGroups.map((yg) => {
+                const isSelected = selectedYear === yg.year;
+                return (
+                  <button
+                    key={yg.year}
+                    type="button"
+                    onClick={() => handleSelectYearPill(yg.year)}
+                    className={`cookie-btn-sm flex shrink-0 flex-col items-center justify-center rounded-[15px] px-3.5 py-1.5 leading-none ${
+                      isSelected
+                        ? 'bg-[#FFA495] text-[#4B362A]'
+                        : 'bg-[#FFFDF9] text-[#5B4539]'
+                    }`}
+                  >
+                    <span className="font-journal-num text-[12px] font-extrabold">
+                      {yg.year}年
+                    </span>
                   <span
                     className={`mt-1 font-journal-num text-[9.5px] font-black ${
                       isSelected ? 'text-[#FFF9EC]' : 'text-[#C88450]'
@@ -478,7 +505,51 @@ export function EventsPage({
                 </button>
               );
             })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSearchOpen((v) => {
+                  const next = !v;
+                  if (!next) setSearchQuery('');
+                  return next;
+                });
+              }}
+              aria-label="搜索手账"
+              className={`cookie-btn-sm mb-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] ${
+                searchOpen || normalizedSearch
+                  ? 'bg-[#FFE38D] text-[#4B362A]'
+                  : 'bg-[#FFFDF9] text-[#6B5345]'
+              }`}
+            >
+              <Search className="h-4 w-4" strokeWidth={2.5} />
+            </button>
           </div>
+
+          {searchOpen && (
+            <div className="animate-fade-up mt-1.5 flex items-center gap-2 rounded-[15px] border-[1.5px] border-[#DFCAB4] bg-[#FFFDF9] px-3 py-1.5 shadow-[0_2px_0_#EDE0D0]">
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#9A8170]" />
+              <input
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜索标题、正文、地点或照片备注..."
+                className="min-w-0 flex-1 bg-transparent text-[12.5px] font-bold text-[#4B362A] outline-none placeholder:text-[#A69282]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="清空搜索"
+                  className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#FAF1E4] text-[#7A6152]"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          )}
 
           {activeYearGroup && (
             <div className="no-scrollbar animate-fade-up mt-1.5 flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -518,6 +589,20 @@ export function EventsPage({
       {/* 事件大卡片主体 */}
       <main className="pl-4 pr-7 pt-1">
         {visibleYearGroups.length === 0 ? (
+          normalizedSearch ? (
+            <div className="cookie-card-warm rounded-[22px] px-5 py-8 text-center">
+              <p className="text-[13.5px] font-extrabold text-[#5B4539]">
+                没有找到包含「{searchQuery.trim()}」的手账
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="cookie-btn-soft mt-3 rounded-full bg-[#FFFDF9] px-4 py-1.5 text-[12px] font-extrabold text-[#4B362A]"
+              >
+                清除搜索
+              </button>
+            </div>
+          ) : (
           <ScrapbookCard
             variant="stitch"
             tape="peach"
@@ -540,6 +625,7 @@ export function EventsPage({
               <span>记录第一个事件</span>
             </button>
           </ScrapbookCard>
+          )
         ) : (
           <div className="space-y-8">
             {visibleYearGroups.map((yearGroup) => (

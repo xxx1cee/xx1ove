@@ -7,6 +7,7 @@ import { BannerAnniversaryModal } from './components/BannerAnniversaryModal';
 import { BottomNav } from './components/BottomNav';
 import { JournalLockOverlay } from './components/JournalLockOverlay';
 import { LockedBookSyncModal } from './components/LockedBookSyncModal';
+import { PullToRefresh } from './components/PullToRefresh';
 import { AccountSpacePage } from './pages/AccountSpacePage';
 import { CalendarPage } from './pages/CalendarPage';
 import { EventDetailPage } from './pages/EventDetailPage';
@@ -21,6 +22,7 @@ import {
   type AppUpdateCheckResult,
 } from './storage/appUpdateService';
 import {
+  connectCoupleSyncSocket,
   DEFAULT_CLOUD_SYNC_URL,
   fetchCloudOverview,
   recordCloudDeletion,
@@ -42,6 +44,7 @@ import {
   resolveJournalId,
   settingsRepo,
 } from './storage/db';
+import { useMediaUrl } from './storage/mediaService';
 import { ensureDemoSeeded } from './storage/seedDemo';
 import type {
   ActiveTab,
@@ -54,6 +57,10 @@ import type {
   PartnerActivity,
   QuickNote,
 } from './types/models';
+import {
+  buildBgPatternDataUrl,
+  resolveBgColorHex,
+} from './utils/backgroundPresets';
 import { getTodayStr } from './utils/dateUtils';
 import {
   getPendingLockedBookPrompts,
@@ -90,7 +97,9 @@ export function App() {
   const [updateInfo, setUpdateInfo] = useState<AppUpdateCheckResult | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [resolvedDark, setResolvedDark] = useState(false);
   const startupUpdateCheckedRef = useRef(false);
+  const wsConnectedRef = useRef(false);
   const [sessionUnlockedHashes, setSessionUnlockedHashes] = useState<
     Record<string, string>
   >({});
@@ -204,7 +213,7 @@ export function App() {
     DEFAULT_SETTINGS,
   );
 
-  // 将外观深浅色、贴纸风格、字体与字号实时同步到根元素
+  // 将外观深浅色、页面背景、贴纸风格、字体与字号实时同步到根元素
   useEffect(() => {
     const root = document.documentElement;
     const mode = settings.themeMode ?? 'light';
@@ -215,10 +224,25 @@ export function App() {
             ? 'dark'
             : 'light'
           : mode;
+      const dark = resolved === 'dark';
+      setResolvedDark(dark);
       root.setAttribute('data-theme', resolved);
+
+      const bgMode = settings.bgMode ?? 'solid';
+      const bgHex = resolveBgColorHex(settings.bgColor, dark);
+      root.style.setProperty('--app-bg-color', bgHex);
+      if (bgMode === 'pattern') {
+        const pat = buildBgPatternDataUrl(settings.bgPattern ?? 'cats', dark);
+        root.style.setProperty('--app-bg-image', pat.image);
+        root.style.setProperty('--app-bg-size', pat.size);
+      } else {
+        root.style.setProperty('--app-bg-image', 'none');
+        root.style.setProperty('--app-bg-size', 'auto');
+      }
+
       const themeMeta = document.querySelector('meta[name="theme-color"]');
       if (themeMeta) {
-        themeMeta.setAttribute('content', resolved === 'dark' ? '#1D1714' : '#FCF5E8');
+        themeMeta.setAttribute('content', bgHex);
       }
     };
 
@@ -235,10 +259,18 @@ export function App() {
     }
   }, [
     settings.themeMode,
+    settings.bgMode,
+    settings.bgColor,
+    settings.bgPattern,
     settings.stickerStyle,
     settings.fontFamily,
     settings.fontScale,
   ]);
+
+  const bgImageUrl = useMediaUrl(
+    settings.bgMode === 'image' ? settings.bgImageMediaId : undefined,
+    'full',
+  );
 
   const currentActor = useMemo(() => getCurrentActor(settings), [settings]);
 
@@ -529,11 +561,37 @@ export function App() {
     }, 350);
   }, [triggerCoupleSync]);
 
-  // 已登录云端账号时：启动、手机切回前台、恢复联网以及前台可见每 6 秒轻量自动同步，无需手动点同步按钮
+  // 已登录云端账号时：建立免费 WebSocket 休眠长连接实现约 1 秒实时推送，并保留保底静默同步与切回前台秒同步
+  const cloudToken = settings.accountSpace?.cloudSync?.token;
+  const cloudCoupleId = settings.accountSpace?.cloudSync?.coupleId;
+  const cloudServerUrl =
+    settings.accountSpace?.cloudSync?.serverUrl || DEFAULT_CLOUD_SYNC_URL;
   const hasCloudLogin = Boolean(
-    settings.accountSpace?.account?.id &&
-      settings.accountSpace?.cloudSync?.token,
+    settings.accountSpace?.account?.id && cloudToken,
   );
+
+  // 实时 WebSocket 长连接：伴侣一保存，服务端立刻广播提醒，本机零等待静默拉取
+  useEffect(() => {
+    if (!ready || !hasCloudLogin || !cloudToken || !cloudCoupleId) {
+      wsConnectedRef.current = false;
+      return;
+    }
+    const handle = connectCoupleSyncSocket(
+      cloudServerUrl,
+      cloudToken,
+      () => {
+        void triggerCoupleSync();
+      },
+      (connected) => {
+        wsConnectedRef.current = connected;
+      },
+    );
+    return () => {
+      wsConnectedRef.current = false;
+      handle.dispose();
+    };
+  }, [ready, hasCloudLogin, cloudServerUrl, cloudToken, cloudCoupleId, triggerCoupleSync]);
+
   useEffect(() => {
     if (!ready || !hasCloudLogin) return;
     void triggerCoupleSync();
@@ -558,11 +616,14 @@ export function App() {
         })
       : null;
 
+    // 长连接在线时 25 秒保底静默同步（更省电省额度）；长连接断开时自动切回 8 秒保底
+    let tickCount = 0;
     const intervalId = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void triggerCoupleSync();
-      }
-    }, 6000);
+      if (document.visibilityState !== 'visible') return;
+      tickCount += 1;
+      if (wsConnectedRef.current && tickCount % 3 !== 0) return;
+      void triggerCoupleSync();
+    }, 8000);
 
     return () => {
       window.removeEventListener('focus', onFocusOrVisible);
@@ -1135,6 +1196,27 @@ export function App() {
   return (
     <div className="min-h-dvh w-full sm:flex sm:justify-center sm:py-4">
       <div className="cream-paper sm:cookie-shell relative flex min-h-dvh w-full max-w-[430px] flex-col overflow-x-clip sm:min-h-[calc(100dvh-2rem)] sm:rounded-[34px]">
+        {settings.bgMode === 'image' && bgImageUrl && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0 overflow-hidden sm:rounded-[32px]"
+          >
+            <img
+              src={bgImageUrl}
+              alt=""
+              className="sticky top-0 h-dvh w-full object-cover"
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                backgroundColor: resolvedDark
+                  ? `rgba(29, 23, 20, ${settings.bgImageOverlay ?? 0.72})`
+                  : `rgba(252, 245, 232, ${settings.bgImageOverlay ?? 0.72})`,
+              }}
+            />
+          </div>
+        )}
+        <div className="relative z-10 flex min-h-dvh flex-1 flex-col sm:min-h-[calc(100dvh-2rem)]">
         {!ready ? (
           <div className="flex min-h-dvh items-center justify-center text-[13px] text-[#8C7B70]">
             正在打开奶油手账本…
@@ -1200,7 +1282,10 @@ export function App() {
                 onSwitchJournal={handleSwitchJournal}
               />
             ) : (
-              <>
+              <PullToRefresh
+                enabled={hasCloudLogin && Boolean(cloudCoupleId)}
+                onRefresh={() => triggerCoupleSync({ manual: true })}
+              >
                 {activeTab === 'events' && (
                   <EventsPage
                     events={activeEvents}
@@ -1329,7 +1414,7 @@ export function App() {
                     }
                   />
                 )}
-              </>
+              </PullToRefresh>
             )}
 
             <BottomNav
@@ -1366,6 +1451,7 @@ export function App() {
             onClose={() => setUpdateModalOpen(false)}
           />
         )}
+        </div>
       </div>
     </div>
   );
