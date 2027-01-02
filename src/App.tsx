@@ -440,7 +440,8 @@ export function App() {
     [allActivities, activeJournal.id, lockedBookIds],
   );
 
-  const triggerCoupleSync = useCallback(async () => {
+  const triggerCoupleSync = useCallback(async (options?: { manual?: boolean }) => {
+    const manual = Boolean(options?.manual);
     const latestSettings = await settingsRepo.get();
     const space = latestSettings.accountSpace;
     const cloud = space?.cloudSync;
@@ -451,9 +452,10 @@ export function App() {
     let coupleId = cloud.coupleId ?? null;
     let partner = space?.partner ?? null;
 
-    // 若本机尚未拿到 coupleId / partner（例如对方刚刚点击了同意），先自动拉取一次云端账号状态
-    if (!coupleId || !partner) {
-      try {
+    if (manual) setSyncBusy(true);
+    try {
+      // 若本机尚未拿到 coupleId / partner（例如对方刚刚点击了同意），先自动拉取一次云端账号状态
+      if (!coupleId || !partner) {
         const overview = await fetchCloudOverview(serverUrl, cloud.token);
         coupleId = overview.user.coupleId ?? null;
         partner = overview.partner
@@ -485,33 +487,35 @@ export function App() {
             },
           },
         });
-      } catch {
-        return;
       }
-    }
 
-    if (!coupleId || !partner) return;
+      if (!coupleId || !partner) return;
 
-    setSyncBusy(true);
-    try {
-      await runCoupleRelaySync(serverUrl, cloud.token, coupleId, acc.id);
-      const afterSyncSettings = await settingsRepo.get();
-      await settingsRepo.save({
-        accountSpace: {
-          ...afterSyncSettings.accountSpace,
-          cloudSync: {
-            ...afterSyncSettings.accountSpace?.cloudSync,
-            serverUrl,
-            token: cloud.token,
-            coupleId,
-            lastSyncAt: Date.now(),
+      const res = await runCoupleRelaySync(serverUrl, cloud.token, coupleId, acc.id);
+      const hasChanges =
+        res.pulledOps > 0 ||
+        res.pushedOps > 0 ||
+        res.receivedMedia > 0 ||
+        res.sentMedia > 0;
+      if (manual || hasChanges) {
+        const afterSyncSettings = await settingsRepo.get();
+        await settingsRepo.save({
+          accountSpace: {
+            ...afterSyncSettings.accountSpace,
+            cloudSync: {
+              ...afterSyncSettings.accountSpace?.cloudSync,
+              serverUrl,
+              token: cloud.token,
+              coupleId,
+              lastSyncAt: Date.now(),
+            },
           },
-        },
-      });
+        });
+      }
     } catch {
       // 网络离线时静默保留本机数据，待下次联网再同步
     } finally {
-      setSyncBusy(false);
+      if (manual) setSyncBusy(false);
     }
   }, []);
 
@@ -1210,7 +1214,7 @@ export function App() {
                     focusNoteId={focusNoteId}
                     onConsumeFocusNoteId={() => setFocusNoteId(null)}
                     syncBusy={syncBusy}
-                    onSyncNow={() => void triggerCoupleSync()}
+                    onSyncNow={() => void triggerCoupleSync({ manual: true })}
                     resolveActivityItem={resolveActivityItem}
                     onOpenActivityTarget={(act) => void handleOpenActivityTarget(act)}
                     onToggleActivityLike={(act) =>
