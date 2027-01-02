@@ -59,6 +59,59 @@
   background-repeat: repeat;
 }
 
+/* 顶部粘性标题栏自动跟随当前页面底色或毛玻璃照片背景 */
+.bg-\[\#FCF5E8\]\/96 {
+  background-color: var(--app-header-bg, rgba(252, 245, 232, 0.94));
+}
+
+/* 月份柔和下划高光（浅色暖桃粉，深色暗陶土，照片背景带轻柔衬底） */
+.month-highlight-label {
+  color: #4B362A;
+  background: linear-gradient(transparent 58%, rgba(255, 211, 182, 0.82) 58%);
+  padding: 0 6px 1px;
+  border-radius: 6px;
+}
+
+/* 悬浮于画布底纹/壁纸之上的轻衬底胶囊（纯色时隐形，照片模式自动浮现毛玻璃） */
+.canvas-pill-label {
+  border-radius: 999px;
+  padding: 1px 8px;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+/* 日历星期栏：平时轻盈融入，照片壁纸或深色模式下保证极高可读性 */
+.calendar-weekday-bar {
+  background-color: rgba(255, 253, 249, 0.62);
+  border: 1px solid rgba(223, 202, 180, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* 照片壁纸模式：浅色卡片采用轻柔毛玻璃，让壁纸透出层次感同时文字清晰 */
+html[data-bg-mode='image']:not([data-theme='dark']) .cookie-card,
+html[data-bg-mode='image']:not([data-theme='dark']) .cookie-card-warm,
+html[data-bg-mode='image']:not([data-theme='dark']) .scrapbook-frame-stitch,
+html[data-bg-mode='image']:not([data-theme='dark']) .scrapbook-frame-scallop,
+html[data-bg-mode='image']:not([data-theme='dark']) .scrapbook-frame-corners {
+  background-color: rgba(255, 253, 249, 0.9);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+html[data-bg-mode='image']:not([data-theme='dark']) .month-highlight-label {
+  background: rgba(255, 253, 249, 0.86);
+  border: 1px solid rgba(223, 202, 180, 0.85);
+  padding: 2px 10px;
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+}
+
+html[data-bg-mode='image']:not([data-theme='dark']) .canvas-pill-label {
+  background-color: rgba(255, 253, 249, 0.82);
+  border: 1px solid rgba(223, 202, 180, 0.72);
+  backdrop-filter: blur(8px);
+}
+
 /* =========================================================
    奶油饼干按压按钮系统（保留小按键 Q 弹手感，柔和暖可可描边）
    ========================================================= */
@@ -491,9 +544,75 @@ html[data-theme='dark'] .bg-\[\#FFFDF9\]\/75 {
   background-color: #2B221D;
 }
 
-html[data-theme='dark'] .bg-\[\#FCF5E8\],
+html[data-theme='dark'] .bg-\[\#FCF5E8\] {
+  background-color: var(--app-bg-color, #1A1411);
+}
+
 html[data-theme='dark'] .bg-\[\#FCF5E8\]\/96 {
-  background-color: #1D1714;
+  background-color: var(--app-header-bg, rgba(26, 20, 17, 0.92));
+}
+
+html[data-theme='dark'] .bg-\[\#F8F1E6\]\/55 {
+  background-color: rgba(34, 27, 23, 0.56);
+}
+
+html[data-theme='dark'] .month-highlight-label {
+  color: #F5E9D9;
+  background: linear-gradient(transparent 58%, rgba(196, 108, 92, 0.52) 58%);
+}
+
+html[data-theme='dark'] .calendar-weekday-bar {
+  background-color: rgba(34, 27, 23, 0.74);
+  border: 1px solid rgba(110, 88, 72, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+html[data-theme='dark'] .journal-tilt-num,
+html[data-theme='dark'] .journal-tilt-num-butter {
+  -webkit-text-stroke: 1.5px #1A1310;
+  text-shadow: 1.2px 1.8px 0 #1A1310;
+}
+
+/* 深色 + 照片壁纸：参考 iOS / 系统暗色毛玻璃材质，卡片轻透、边缘微光、文字高对比 */
+html[data-theme='dark'][data-bg-mode='image'] .cookie-card,
+html[data-theme='dark'][data-bg-mode='image'] .cookie-card-warm,
+html[data-theme='dark'][data-bg-mode='image'] .scrapbook-frame-stitch,
+html[data-theme='dark'][data-bg-mode='image'] .scrapbook-frame-scallop,
+html[data-theme='dark'][data-bg-mode='image'] .scrapbook-frame-corners {
+  background-color: rgba(34, 27, 23, 0.84);
+  border-color: rgba(235, 212, 188, 0.18);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
+}
+
+html[data-theme='dark'][data-bg-mode='image'] .scrapbook-frame-double {
+  background-color: rgba(42, 33, 28, 0.86);
+  border-color: rgba(235, 212, 188, 0.2);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
+}
+
+html[data-theme='dark'][data-bg-mode='image'] nav[aria-label='主导航'] {
+  background-color: rgba(30, 24, 20, 0.86);
+  border-color: rgba(235, 212, 188, 0.2);
+}
+
+html[data-theme='dark'][data-bg-mode='image'] .month-highlight-label {
+  background: rgba(34, 27, 23, 0.84);
+  border: 1px solid rgba(235, 212, 188, 0.2);
+  padding: 2px 10px;
+  border-radius: 999px;
+  backdrop-filter: blur(10px);
+}
+
+html[data-theme='dark'][data-bg-mode='image'] .canvas-pill-label {
+  background-color: rgba(30, 24, 20, 0.8);
+  border: 1px solid rgba(235, 212, 188, 0.16);
+  color: #E8D5C0;
+  backdrop-filter: blur(10px);
 }
 
 html[data-theme='dark'] .bg-\[\#FFF9EC\],
@@ -595,10 +714,21 @@ html[data-theme='dark'] .text-\[\#7D6658\] {
 
 html[data-theme='dark'] .text-\[\#8A7060\],
 html[data-theme='dark'] .text-\[\#8A6D5B\],
+html[data-theme='dark'] .text-\[\#8C7362\],
+html[data-theme='dark'] .text-\[\#7C6353\],
 html[data-theme='dark'] .text-\[\#937B6C\],
+html[data-theme='dark'] .text-\[\#9A7D6B\],
 html[data-theme='dark'] .text-\[\#9A8170\],
 html[data-theme='dark'] .text-\[\#9B8577\] {
-  color: #AC9783;
+  color: #BEA995;
+}
+
+html[data-theme='dark'] .text-\[\#A87A56\] {
+  color: #DEC2A3;
+}
+
+html[data-theme='dark'] .text-\[\#C8B9A8\] {
+  color: #776457;
 }
 
 html[data-theme='dark'] .text-\[\#7A541A\],
@@ -612,6 +742,7 @@ html[data-theme='dark'] .text-\[\#7D5A36\] {
 html[data-theme='dark'] .text-\[\#8E3F35\],
 html[data-theme='dark'] .text-\[\#A9493E\],
 html[data-theme='dark'] .text-\[\#B8473D\],
+html[data-theme='dark'] .text-\[\#B84A3E\],
 html[data-theme='dark'] .text-\[\#C84A3E\],
 html[data-theme='dark'] .text-\[\#D9594C\] {
   color: #FFB4A7;
@@ -641,6 +772,11 @@ html[data-theme='dark'] .bg-\[\#FFE89E\] * {
 }
 
 html[data-theme='dark'] .border-\[\#DFCAB4\],
+html[data-theme='dark'] .border-\[\#EFE5D7\],
+html[data-theme='dark'] .border-\[\#EDE2D4\],
+html[data-theme='dark'] .border-\[\#DECDBB\],
+html[data-theme='dark'] .border-\[\#D4BDA5\],
+html[data-theme='dark'] .border-\[\#C9A67D\],
 html[data-theme='dark'] .border-\[\#E5D3BE\],
 html[data-theme='dark'] .border-\[\#E6D6C2\],
 html[data-theme='dark'] .border-\[\#E4D4C0\],
@@ -671,6 +807,10 @@ html[data-theme='dark'] .shadow-\[0_2px_0_\#EFE0B8\],
 html[data-theme='dark'] .shadow-\[0_2px_0_\#F5D5CE\],
 html[data-theme='dark'] .shadow-\[0_2px_0_\#E6D3BE\],
 html[data-theme='dark'] .shadow-\[0_2px_0_\#EFE1D0\],
+html[data-theme='dark'] .shadow-\[0_2px_0_\#D8C2A8\],
+html[data-theme='dark'] .shadow-\[0_3\.5px_0_\#E8D7C4\],
+html[data-theme='dark'] .shadow-\[2px_2\.5px_0_\#E6CEAE\],
+html[data-theme='dark'] .shadow-\[0_1\.5px_0_\#EAE0D2\],
 html[data-theme='dark'] .shadow-\[0_4px_0_\#E8D7C4\,0_8px_16px_rgba\(105\,76\,52\,0\.06\)\],
 html[data-theme='dark'] .shadow-\[0_5px_0_\#E2CEB7\,0_12px_24px_rgba\(105\,76\,52\,0\.09\)\] {
   box-shadow: 0 3px 0 #140F0C;

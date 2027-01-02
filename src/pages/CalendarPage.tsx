@@ -258,7 +258,7 @@ export function CalendarPage({
                 <CuteWaveUnderline color="#FF9A8B" className="mt-0.5 h-[6px] w-14" />
               </div>
 
-              <div className="flex items-baseline gap-1 text-[12.5px] font-extrabold text-[#6E5647]">
+              <div className="canvas-pill-label flex items-baseline gap-1 text-[12.5px] font-extrabold text-[#6E5647]">
                 <span>本月有</span>
                 <span className="journal-tilt-num text-[23px]">
                   {monthEventCount}
@@ -516,12 +516,18 @@ export function CalendarPage({
 
       {/* 日历网格：正方形普通格子（含中国节假日 + 纪念日专属底色）+ 凸起事件图块 */}
       <section className="px-3.5" aria-label="专属恋爱月历">
-        <div className="mb-1.5 grid grid-cols-7 gap-1.5 px-0.5 text-center">
+        <div className="calendar-weekday-bar mb-2 grid grid-cols-7 gap-1.5 rounded-[13px] px-1 py-1.5 text-center">
           {WEEKDAY_LABELS.map((w, idx) => (
             <span
               key={w}
               className={`text-[11px] font-extrabold ${
-                idx >= 5 ? 'text-[#E26255]' : 'text-[#8C7362]'
+                idx >= 5
+                  ? isDark
+                    ? 'text-[#FF9E8E]'
+                    : 'text-[#E26255]'
+                  : isDark
+                    ? 'text-[#D6C2AC]'
+                    : 'text-[#7C6353]'
               }`}
             >
               {w}

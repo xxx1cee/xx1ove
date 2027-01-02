@@ -59,6 +59,7 @@ import type {
 } from './types/models';
 import {
   buildBgPatternDataUrl,
+  buildPhotoWallpaperVisuals,
   resolveBgColorHex,
 } from './utils/backgroundPresets';
 import { getTodayStr } from './utils/dateUtils';
@@ -229,8 +230,24 @@ export function App() {
       root.setAttribute('data-theme', resolved);
 
       const bgMode = settings.bgMode ?? 'solid';
-      const bgHex = resolveBgColorHex(settings.bgColor, dark);
+      const bgHex = resolveBgColorHex(
+        settings.bgColor,
+        dark,
+        settings.bgColorDark,
+      );
+      root.setAttribute('data-bg-mode', bgMode);
       root.style.setProperty('--app-bg-color', bgHex);
+      if (bgMode === 'image') {
+        root.style.setProperty(
+          '--app-header-bg',
+          dark ? 'rgba(20, 16, 14, 0.78)' : 'rgba(252, 245, 232, 0.80)',
+        );
+      } else {
+        root.style.setProperty(
+          '--app-header-bg',
+          `color-mix(in srgb, ${bgHex} 92%, transparent)`,
+        );
+      }
       if (bgMode === 'pattern') {
         const pat = buildBgPatternDataUrl(settings.bgPattern ?? 'cats', dark);
         root.style.setProperty('--app-bg-image', pat.image);
@@ -261,6 +278,7 @@ export function App() {
     settings.themeMode,
     settings.bgMode,
     settings.bgColor,
+    settings.bgColorDark,
     settings.bgPattern,
     settings.stickerStyle,
     settings.fontFamily,
@@ -270,6 +288,21 @@ export function App() {
   const bgImageUrl = useMediaUrl(
     settings.bgMode === 'image' ? settings.bgImageMediaId : undefined,
     'full',
+  );
+  const photoWallpaperVisuals = useMemo(
+    () =>
+      buildPhotoWallpaperVisuals({
+        isDark: resolvedDark,
+        overlay: settings.bgImageOverlay ?? 0.72,
+        blurPx: settings.bgImageBlur ?? 2,
+        darkAutoDim: settings.bgImageDarkDim ?? true,
+      }),
+    [
+      resolvedDark,
+      settings.bgImageOverlay,
+      settings.bgImageBlur,
+      settings.bgImageDarkDim,
+    ],
   );
 
   const currentActor = useMemo(() => getCurrentActor(settings), [settings]);
@@ -1199,19 +1232,21 @@ export function App() {
         {settings.bgMode === 'image' && bgImageUrl && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-0 overflow-hidden sm:rounded-[32px]"
+            className="pointer-events-none fixed inset-y-0 left-1/2 z-0 w-full max-w-[430px] -translate-x-1/2 overflow-hidden sm:inset-y-4 sm:rounded-[32px]"
           >
             <img
               src={bgImageUrl}
               alt=""
-              className="sticky top-0 h-dvh w-full object-cover"
+              className="h-full w-full object-cover transition-[filter,transform] duration-300"
+              style={{
+                filter: photoWallpaperVisuals.imgFilter,
+                transform: photoWallpaperVisuals.imgTransform,
+              }}
             />
             <div
-              className="absolute inset-0"
+              className="absolute inset-0 transition-[background] duration-300"
               style={{
-                backgroundColor: resolvedDark
-                  ? `rgba(29, 23, 20, ${settings.bgImageOverlay ?? 0.72})`
-                  : `rgba(252, 245, 232, ${settings.bgImageOverlay ?? 0.72})`,
+                background: photoWallpaperVisuals.scrimBackground,
               }}
             />
           </div>

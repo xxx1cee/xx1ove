@@ -71,9 +71,11 @@ import type {
   ThemeMode,
 } from '../types/models';
 import {
+  BG_BLUR_OPTIONS,
   BG_COLOR_PRESETS,
   BG_PATTERN_PRESETS,
   buildBgPatternDataUrl,
+  buildPhotoWallpaperVisuals,
   getBgColorRawHexForPicker,
   getBgSummaryLabel,
   resolveBgColorHex,
@@ -175,9 +177,21 @@ export function SettingsPage({
   const currentTheme: ThemeMode = settings.themeMode ?? 'light';
   const currentBgMode: BgMode = settings.bgMode ?? 'solid';
   const currentBgColor = settings.bgColor ?? 'cream';
+  const currentBgColorDark = settings.bgColorDark;
+  const activeBgColorKey = isDark
+    ? currentBgColorDark || currentBgColor
+    : currentBgColor;
   const currentBgPattern: BgPatternKey = settings.bgPattern ?? 'cats';
   const currentBgOverlay = settings.bgImageOverlay ?? 0.72;
+  const currentBgBlur = settings.bgImageBlur ?? 2;
+  const currentBgDarkDim = settings.bgImageDarkDim ?? true;
   const bgImagePreviewUrl = useMediaUrl(settings.bgImageMediaId, 'thumb');
+  const previewWallpaperVisuals = buildPhotoWallpaperVisuals({
+    isDark,
+    overlay: currentBgOverlay,
+    blurPx: currentBgBlur,
+    darkAutoDim: currentBgDarkDim,
+  });
   const currentSticker: StickerStyle = settings.stickerStyle ?? 'washi';
   const currentFontFamily: FontFamilyMode = settings.fontFamily ?? 'system';
   const currentFontScale: FontScaleMode = settings.fontScale ?? 'md';
@@ -871,7 +885,13 @@ export function SettingsPage({
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[12.5px] font-bold text-[#8A7060]">
-                    {getBgSummaryLabel(currentBgMode, currentBgColor, currentBgPattern)}
+                    {getBgSummaryLabel(
+                      currentBgMode,
+                      currentBgColor,
+                      currentBgPattern,
+                      isDark,
+                      currentBgColorDark,
+                    )}
                   </span>
                   <ChevronDown
                     className={`h-4 w-4 text-[#8A7060] transition-transform duration-200 ${
@@ -901,7 +921,9 @@ export function SettingsPage({
                           }}
                           className={`cursor-pointer rounded-[10px] py-1.5 text-[12px] font-extrabold transition ${
                             active
-                              ? 'bg-[#FFE38D] text-[#4B362A] shadow-sm'
+                              ? isDark
+                                ? 'bg-[#3D3120] text-[#FFE08E] shadow-sm'
+                                : 'bg-[#FFE38D] text-[#4B362A] shadow-sm'
                               : 'text-[#8A7060]'
                           }`}
                         >
@@ -911,24 +933,32 @@ export function SettingsPage({
                     })}
                   </div>
 
-                  {/* 纯色色板 + 自定义色轮 */}
+                  {/* 纯色色板 + 自定义色轮：浅色/深色各自记住专属配色 */}
                   {currentBgMode !== 'image' && (
                     <div className="space-y-2">
                       <span className="block text-[12px] font-extrabold text-[#6B5345]">
-                        背景底色
+                        {isDark ? '深色背景底色' : '浅色背景底色'}
                       </span>
                       <CookieColorPicker
-                        value={currentBgColor}
-                        resolvedHex={getBgColorRawHexForPicker(currentBgColor)}
+                        value={activeBgColorKey}
+                        resolvedHex={getBgColorRawHexForPicker(
+                          currentBgColor,
+                          isDark,
+                          currentBgColorDark,
+                        )}
                         swatches={BG_COLOR_PRESETS.map((preset) => ({
                           key: preset.key,
-                          label: preset.label,
-                          color: preset.swatch,
+                          label: isDark ? preset.darkLabel : preset.label,
+                          color: isDark ? preset.darkSwatch : preset.swatch,
                         }))}
-                        minLightness={74}
-                        maxLightness={97}
+                        minLightness={isDark ? 10 : 74}
+                        maxLightness={isDark ? 28 : 97}
                         onChange={(nextVal) => {
-                          void settingsRepo.save({ bgColor: nextVal });
+                          if (isDark) {
+                            void settingsRepo.save({ bgColorDark: nextVal });
+                          } else {
+                            void settingsRepo.save({ bgColor: nextVal });
+                          }
                         }}
                       />
                     </div>
@@ -944,7 +974,11 @@ export function SettingsPage({
                         {BG_PATTERN_PRESETS.map((pat) => {
                           const active = currentBgPattern === pat.key;
                           const bgTile = buildBgPatternDataUrl(pat.key, isDark);
-                          const baseHex = resolveBgColorHex(currentBgColor, isDark);
+                          const baseHex = resolveBgColorHex(
+                            currentBgColor,
+                            isDark,
+                            currentBgColorDark,
+                          );
                           return (
                             <button
                               key={pat.key}
@@ -957,7 +991,9 @@ export function SettingsPage({
                               }}
                               className={`cursor-pointer overflow-hidden rounded-[14px] border-[1.8px] text-center transition ${
                                 active
-                                  ? 'border-[#5A4032] shadow-[0_2px_0_#D8C2A8]'
+                                  ? isDark
+                                    ? 'border-[#E6BE82] shadow-[0_2px_0_#140F0C]'
+                                    : 'border-[#5A4032] shadow-[0_2px_0_#D8C2A8]'
                                   : 'border-[#DFCAB4]'
                               }`}
                             >
@@ -972,7 +1008,9 @@ export function SettingsPage({
                               <div
                                 className={`py-1 text-[11px] font-extrabold ${
                                   active
-                                    ? 'bg-[#FFE38D] text-[#4B362A]'
+                                    ? isDark
+                                      ? 'bg-[#3D3120] text-[#FFE08E]'
+                                      : 'bg-[#FFE38D] text-[#4B362A]'
                                     : 'bg-[#FFFDF9] text-[#6B5345]'
                                 }`}
                               >
@@ -1018,18 +1056,35 @@ export function SettingsPage({
                           <img
                             src={bgImagePreviewUrl}
                             alt="背景预览"
-                            className="h-full w-full object-cover"
+                            className="h-full w-full object-cover transition-[filter,transform] duration-200"
+                            style={{
+                              filter: previewWallpaperVisuals.imgFilter,
+                              transform: previewWallpaperVisuals.imgTransform,
+                            }}
                           />
                           <div
-                            className="absolute inset-0 flex items-center justify-center"
+                            className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-3"
                             style={{
-                              backgroundColor: isDark
-                                ? `rgba(29, 23, 20, ${currentBgOverlay})`
-                                : `rgba(252, 245, 232, ${currentBgOverlay})`,
+                              background: previewWallpaperVisuals.scrimBackground,
                             }}
                           >
-                            <span className="rounded-full border border-[#DFCAB4] bg-[#FFFDF9]/90 px-3 py-1 text-[11.5px] font-extrabold text-[#4B362A]">
+                            <span
+                              className={`rounded-full border px-3 py-1 text-[11.5px] font-extrabold backdrop-blur-md ${
+                                isDark
+                                  ? 'border-[#EBD4BC]/25 bg-[#221B17]/85 text-[#F5E9D9]'
+                                  : 'border-[#DFCAB4] bg-[#FFFDF9]/90 text-[#4B362A]'
+                              }`}
+                            >
                               卡片文字清晰预览
+                            </span>
+                            <span
+                              className={`text-[10.5px] font-bold ${
+                                isDark ? 'text-[#E5D4C1]/90' : 'text-[#5A4032]/85'
+                              }`}
+                            >
+                              {isDark && currentBgDarkDim
+                                ? '深色已自动压暗壁纸'
+                                : '当前亮度与遮罩效果'}
                             </span>
                           </div>
                         </div>
@@ -1074,25 +1129,89 @@ export function SettingsPage({
                       </div>
 
                       {bgImagePreviewUrl && (
-                        <div className="space-y-1 rounded-[12px] border border-[#E5D3BE] bg-[#FFFDF9] px-3 py-2.5">
-                          <div className="flex items-center justify-between text-[11.5px] font-extrabold text-[#6B5345]">
-                            <span>柔化遮罩浓淡</span>
-                            <span className="font-journal-num">
-                              {Math.round(currentBgOverlay * 100)}%
-                            </span>
+                        <div className="space-y-3 rounded-[14px] border border-[#E5D3BE] bg-[#FFFDF9] px-3 py-3">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11.5px] font-extrabold text-[#6B5345]">
+                              <span>柔化遮罩浓淡</span>
+                              <span className="font-journal-num">
+                                {Math.round(currentBgOverlay * 100)}%
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={35}
+                              max={90}
+                              step={1}
+                              value={Math.round(currentBgOverlay * 100)}
+                              onChange={(e) => {
+                                const nextVal = Number(e.target.value) / 100;
+                                void settingsRepo.save({ bgImageOverlay: nextVal });
+                              }}
+                              className="w-full accent-[#E88373]"
+                            />
                           </div>
-                          <input
-                            type="range"
-                            min={35}
-                            max={90}
-                            step={1}
-                            value={Math.round(currentBgOverlay * 100)}
-                            onChange={(e) => {
-                              const nextVal = Number(e.target.value) / 100;
-                              void settingsRepo.save({ bgImageOverlay: nextVal });
-                            }}
-                            className="w-full accent-[#E88373]"
-                          />
+
+                          <div className="space-y-1.5 border-t border-dashed border-[#EFE5D7] pt-2.5">
+                            <span className="block text-[11.5px] font-extrabold text-[#6B5345]">
+                              背景模糊度
+                            </span>
+                            <div className="grid grid-cols-4 gap-1.5">
+                              {BG_BLUR_OPTIONS.map((opt) => {
+                                const active = currentBgBlur === opt.value;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() => {
+                                      void settingsRepo.save({
+                                        bgImageBlur: opt.value,
+                                      });
+                                    }}
+                                    className={`cursor-pointer rounded-[10px] border py-1 text-[11.5px] font-extrabold transition ${
+                                      active
+                                        ? isDark
+                                          ? 'border-[#E6BE82] bg-[#3D3120] text-[#FFE08E]'
+                                          : 'border-[#5A4032] bg-[#FFE38D] text-[#4B362A]'
+                                        : 'border-[#E5D3BE] bg-[#FAF4E8]/70 text-[#7A6152]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-3 border-t border-dashed border-[#EFE5D7] pt-2.5">
+                            <span className="text-[12px] font-extrabold text-[#4B362A]">
+                              深色自动压暗壁纸
+                            </span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={currentBgDarkDim}
+                              aria-label="深色自动压暗壁纸"
+                              onClick={() => {
+                                void settingsRepo.save({
+                                  bgImageDarkDim: !currentBgDarkDim,
+                                });
+                              }}
+                              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                                currentBgDarkDim
+                                  ? 'border-[#D97262] bg-[#FFA495]'
+                                  : isDark
+                                    ? 'border-[#5E4B3E] bg-[#382D26]'
+                                    : 'border-[#D5BEA7] bg-[#E8DACA]'
+                              }`}
+                            >
+                              <span
+                                style={{ backgroundColor: '#FFFDF9' }}
+                                className={`inline-block h-4.5 w-4.5 transform rounded-full shadow transition-transform ${
+                                  currentBgDarkDim ? 'translate-x-5' : 'translate-x-0.5'
+                                }`}
+                              />
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>

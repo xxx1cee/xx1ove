@@ -1,6 +1,7 @@
 import { Check, Palette } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { hexToHsl, hslToHex, isHexColor } from '../utils/colorUtils';
+import { useIsDarkTheme } from '../utils/useIsDarkTheme';
 
 export interface SwatchOption {
   key: string;
@@ -60,14 +61,22 @@ export function CookieColorDial({
     emitColor(rounded, sat, lig);
   };
 
+  const isDark = useIsDarkTheme();
   const currentHex = hslToHex(hue, sat, lig);
+  const isCurrentHexDark = hexToHsl(currentHex).l < 48;
   const angleRad = ((hue - 90) * Math.PI) / 180;
   const ringRadius = 46; // 像素半径（外径 114px，中径约 46px）
   const knobX = 57 + Math.cos(angleRad) * ringRadius;
   const knobY = 57 + Math.sin(angleRad) * ringRadius;
 
   return (
-    <div className="animate-fade-up mt-2.5 rounded-[20px] border-[1.7px] border-[#D4BDA5] bg-[#FFFDF9] p-3.5 shadow-[0_3.5px_0_#E8D7C4]">
+    <div
+      className={`animate-fade-up mt-2.5 rounded-[20px] border-[1.7px] p-3.5 ${
+        isDark
+          ? 'border-[#544237] bg-[#241D18] shadow-[0_3.5px_0_#140F0C]'
+          : 'border-[#D4BDA5] bg-[#FFFDF9] shadow-[0_3.5px_0_#E8D7C4]'
+      }`}
+    >
       <div className="flex items-center gap-4">
         {/* 左侧：圆形奶油调色仪表盘 */}
         <div
@@ -102,7 +111,11 @@ export function CookieColorDial({
               emitColor(nh, sat, lig);
             }
           }}
-          className="relative h-[114px] w-[114px] shrink-0 cursor-pointer touch-none select-none rounded-full border-[2px] border-[#C9AE93] p-[3px] shadow-[inset_0_1px_3px_rgba(90,64,50,0.12),0_2.5px_0_#E6D3BE]"
+          className={`relative h-[114px] w-[114px] shrink-0 cursor-pointer touch-none select-none rounded-full border-[2px] p-[3px] ${
+            isDark
+              ? 'border-[#5E4A3D] shadow-[inset_0_1px_4px_rgba(0,0,0,0.45),0_2.5px_0_#120D0A]'
+              : 'border-[#C9AE93] shadow-[inset_0_1px_3px_rgba(90,64,50,0.12),0_2.5px_0_#E6D3BE]'
+          }`}
           style={{
             background: `conic-gradient(
               hsl(0, ${sat}%, ${lig}%),
@@ -118,12 +131,33 @@ export function CookieColorDial({
           }}
         >
           {/* 表盘细腻刻度点 */}
-          <div className="pointer-events-none absolute inset-[21px] rounded-full border-[1.8px] border-[#D7C0A8] bg-[#FFFDF9] p-1.5 shadow-inner">
+          <div
+            className={`pointer-events-none absolute inset-[21px] rounded-full border-[1.8px] p-1.5 shadow-inner ${
+              isDark
+                ? 'border-[#5A473B] bg-[#241D18]'
+                : 'border-[#D7C0A8] bg-[#FFFDF9]'
+            }`}
+          >
             <div
-              className="flex h-full w-full flex-col items-center justify-center rounded-full border-[1.6px] border-[#5A4032]/25 transition-colors"
+              className={`flex h-full w-full flex-col items-center justify-center rounded-full border-[1.6px] transition-colors ${
+                isDark ? 'border-[#E5D4C1]/25' : 'border-[#5A4032]/25'
+              }`}
               style={{ backgroundColor: currentHex }}
             >
-              <span className="rounded-full bg-[#FFFDF9]/85 px-1.5 py-0.2 font-journal-num text-[9px] font-black text-[#4B362A]">
+              <span
+                className="rounded-full px-1.5 py-0.2 font-journal-num text-[9px] font-black"
+                style={
+                  isCurrentHexDark
+                    ? {
+                        backgroundColor: 'rgba(18, 14, 12, 0.65)',
+                        color: '#F5E9D9',
+                      }
+                    : {
+                        backgroundColor: 'rgba(255, 253, 249, 0.85)',
+                        color: '#4B362A',
+                      }
+                }
+              >
                 {currentHex}
               </span>
             </div>
@@ -137,7 +171,11 @@ export function CookieColorDial({
               top: `${knobY}px`,
               backgroundColor: currentHex,
             }}
-            className="pointer-events-none absolute h-[18px] w-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[2.4px] border-[#FFFDF9] shadow-[0_0_0_1.7px_#5A4032,0_2px_4px_rgba(75,54,42,0.28)]"
+            className={`pointer-events-none absolute h-[18px] w-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[2.4px] ${
+              isDark
+                ? 'border-[#F5E9D9] shadow-[0_0_0_1.7px_#140F0C,0_2px_6px_rgba(0,0,0,0.5)]'
+                : 'border-[#FFFDF9] shadow-[0_0_0_1.7px_#5A4032,0_2px_4px_rgba(75,54,42,0.28)]'
+            }`}
           />
         </div>
 
@@ -225,14 +263,19 @@ export function CookieColorPicker({
   maxLightness = 90,
   compact = false,
 }: CookieColorPickerProps) {
+  const isDark = useIsDarkTheme();
   const [dialOpen, setDialOpen] = useState(false);
-  const isCustomHex = isHexColor(value) && !swatches.some((s) => s.key.toUpperCase() === value.toUpperCase());
+  const isCustomHex =
+    isHexColor(value) &&
+    !swatches.some((s) => s.key.toUpperCase() === value.toUpperCase());
+  const isResolvedDark = isHexColor(resolvedHex) && hexToHsl(resolvedHex).l < 50;
 
   return (
     <div>
       <div className={`flex flex-wrap items-center ${compact ? 'gap-1.5' : 'gap-2'}`}>
         {swatches.map((sw) => {
           const active = value.toUpperCase() === sw.key.toUpperCase();
+          const swIsDark = isHexColor(sw.color) && hexToHsl(sw.color).l < 52;
           return (
             <button
               key={sw.key}
@@ -241,16 +284,20 @@ export function CookieColorPicker({
               aria-label={`选择${sw.label}`}
               onClick={() => onChange(sw.key)}
               style={{ backgroundColor: sw.color }}
-              className={`${compact ? 'h-5 w-5' : 'h-6.5 w-6.5'} flex items-center justify-center rounded-full border transition ${
+              className={`${compact ? 'h-5 w-5' : 'h-6.5 w-6.5'} flex cursor-pointer items-center justify-center rounded-full border transition ${
                 active
-                  ? 'scale-110 border-[1.8px] border-[#4B362A] shadow-[0_2px_0_#4B362A]'
-                  : 'border-[#5A4032]/30 hover:scale-105'
+                  ? isDark
+                    ? 'scale-110 border-[2px] border-[#F5E9D9] shadow-[0_2px_0_#120D0A]'
+                    : 'scale-110 border-[1.8px] border-[#4B362A] shadow-[0_2px_0_#4B362A]'
+                  : isDark
+                    ? 'border-[#E5D4C1]/30 hover:scale-105'
+                    : 'border-[#5A4032]/30 hover:scale-105'
               }`}
             >
               {active && (
                 <Check
                   className="h-3 w-3"
-                  style={{ color: '#3B281E' }}
+                  style={{ color: swIsDark ? '#F5E9D9' : '#3B281E' }}
                   strokeWidth={3}
                 />
               )}
@@ -269,17 +316,30 @@ export function CookieColorPicker({
             compact ? 'h-5.5 px-1.5 text-[10px]' : 'h-6.5 px-2.5 text-[11px]'
           } font-extrabold ${
             dialOpen || isCustomHex
-              ? 'border-[#4B362A] shadow-[0_2px_0_#4B362A]'
-              : 'border-[#C9AE93] hover:border-[#5A4032]'
+              ? isDark
+                ? 'border-[#F5E9D9] shadow-[0_2px_0_#120D0A]'
+                : 'border-[#4B362A] shadow-[0_2px_0_#4B362A]'
+              : isDark
+                ? 'border-[#6E594B] hover:border-[#E5D4C1]'
+                : 'border-[#C9AE93] hover:border-[#5A4032]'
           }`}
           style={
             isCustomHex
-              ? { backgroundColor: resolvedHex, color: '#3B281E' }
-              : {
-                  background:
-                    'linear-gradient(135deg, #FFD3CC 0%, #FFF0B8 35%, #C5E5C6 68%, #C6E2F6 100%)',
-                  color: '#3B281E',
+              ? {
+                  backgroundColor: resolvedHex,
+                  color: isResolvedDark ? '#F5E9D9' : '#3B281E',
                 }
+              : isDark
+                ? {
+                    background:
+                      'linear-gradient(135deg, #5A3532 0%, #5B4C2A 35%, #2D4A36 68%, #2C4359 100%)',
+                    color: '#F5E9D9',
+                  }
+                : {
+                    background:
+                      'linear-gradient(135deg, #FFD3CC 0%, #FFF0B8 35%, #C5E5C6 68%, #C6E2F6 100%)',
+                    color: '#3B281E',
+                  }
           }
         >
           <Palette className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} strokeWidth={2.3} />

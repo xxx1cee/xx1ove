@@ -1,22 +1,80 @@
 import type { BgMode, BgPatternKey } from '../types/models';
-import { isHexColor, normalizeHex } from './colorUtils';
+import { hexToHsl, hslToHex, isHexColor, normalizeHex } from './colorUtils';
 
 export interface BgColorPreset {
   key: string;
   label: string;
+  darkLabel: string;
   lightHex: string;
   darkHex: string;
   swatch: string;
+  darkSwatch: string;
 }
 
 export const BG_COLOR_PRESETS: BgColorPreset[] = [
-  { key: 'cream', label: '暖奶油', lightHex: '#FCF5E8', darkHex: '#1D1714', swatch: '#FCF5E8' },
-  { key: 'ivory', label: '奶昔白', lightHex: '#FFFDF9', darkHex: '#1A1715', swatch: '#FFFDF9' },
-  { key: 'blush', label: '蜜桃粉', lightHex: '#FDF0EE', darkHex: '#251918', swatch: '#FBE0DC' },
-  { key: 'butter', label: '浅鹅黄', lightHex: '#FDF5DB', darkHex: '#231E15', swatch: '#FCE8AE' },
-  { key: 'mint', label: '海盐绿', lightHex: '#ECF6EE', darkHex: '#16211A', swatch: '#D3EDD8' },
-  { key: 'sky', label: '晴空蓝', lightHex: '#ECF4FC', darkHex: '#161E26', swatch: '#CDE3F8' },
-  { key: 'lavender', label: '芋泥紫', lightHex: '#F4EDFA', darkHex: '#1F1826', swatch: '#E2D2F5' },
+  {
+    key: 'cream',
+    label: '暖奶油',
+    darkLabel: '暖可可',
+    lightHex: '#FCF5E8',
+    darkHex: '#1A1411',
+    swatch: '#FCF5E8',
+    darkSwatch: '#362A23',
+  },
+  {
+    key: 'ivory',
+    label: '奶昔白',
+    darkLabel: '静谧黑',
+    lightHex: '#FFFDF9',
+    darkHex: '#121112',
+    swatch: '#FFFDF9',
+    darkSwatch: '#252326',
+  },
+  {
+    key: 'blush',
+    label: '蜜桃粉',
+    darkLabel: '微醺莓',
+    lightHex: '#FDF0EE',
+    darkHex: '#231517',
+    swatch: '#FBE0DC',
+    darkSwatch: '#4D2C31',
+  },
+  {
+    key: 'butter',
+    label: '浅鹅黄',
+    darkLabel: '焦糖金',
+    lightHex: '#FDF5DB',
+    darkHex: '#201A12',
+    swatch: '#FCE8AE',
+    darkSwatch: '#4A3B24',
+  },
+  {
+    key: 'mint',
+    label: '海盐绿',
+    darkLabel: '松针绿',
+    lightHex: '#ECF6EE',
+    darkHex: '#121E17',
+    swatch: '#D3EDD8',
+    darkSwatch: '#244130',
+  },
+  {
+    key: 'sky',
+    label: '晴空蓝',
+    darkLabel: '深海蓝',
+    lightHex: '#ECF4FC',
+    darkHex: '#121A24',
+    swatch: '#CDE3F8',
+    darkSwatch: '#243950',
+  },
+  {
+    key: 'lavender',
+    label: '芋泥紫',
+    darkLabel: '暮光紫',
+    lightHex: '#F4EDFA',
+    darkHex: '#1C1524',
+    swatch: '#E2D2F5',
+    darkSwatch: '#3C2B50',
+  },
 ];
 
 export interface BgPatternPreset {
@@ -34,40 +92,113 @@ export const BG_PATTERN_PRESETS: BgPatternPreset[] = [
   { key: 'clouds', label: '软萌云朵', tileSize: '104px 80px' },
 ];
 
-/** 将任意浅色自定义 Hex 在深色模式下柔和压暗，保持护眼与高可读性 */
-function darkenHexForDarkMode(hex: string): string {
-  const clean = normalizeHex(hex).slice(1);
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  // 混合入深咖啡基底 #1D1714，仅保留 14% 原色色相
-  const dr = Math.round(29 * 0.86 + r * 0.14);
-  const dg = Math.round(23 * 0.86 + g * 0.14);
-  const db = Math.round(20 * 0.86 + b * 0.14);
-  return `#${dr.toString(16).padStart(2, '0')}${dg.toString(16).padStart(2, '0')}${db.toString(16).padStart(2, '0')}`;
+export const BG_BLUR_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 0, label: '清晰' },
+  { value: 2, label: '轻柔' },
+  { value: 6, label: '柔和' },
+  { value: 12, label: '梦幻' },
+];
+
+/** 将自定义色在深色模式下智能适配：本身已是低明度深色则直接保留，浅色则保留色相压暗为护眼夜读色 */
+function adaptHexForDarkMode(hex: string): string {
+  const norm = normalizeHex(hex);
+  const { h, s, l } = hexToHsl(norm);
+  if (l <= 26) {
+    if (l >= 8 && s <= 48) return norm;
+    return hslToHex(h, Math.min(s, 48), Math.max(8, l));
+  }
+  const darkSat = Math.min(36, Math.max(12, Math.round(s * 0.45)));
+  const darkLig = Math.max(11, Math.min(18, Math.round(10 + (l / 100) * 8)));
+  return hslToHex(h, darkSat, darkLig);
+}
+
+/** 将深色自定义色在浅色模式下柔化为淡彩底纸，防止浅色模式出现深黑背景 */
+function adaptHexForLightMode(hex: string): string {
+  const norm = normalizeHex(hex);
+  const { h, s, l } = hexToHsl(norm);
+  if (l >= 72) return norm;
+  const lightSat = Math.min(55, Math.max(16, Math.round(s * 0.65)));
+  return hslToHex(h, lightSat, 93);
 }
 
 export function resolveBgColorHex(
   bgColor: string | undefined,
   isDark: boolean,
+  bgColorDark?: string,
 ): string {
-  const key = bgColor || 'cream';
+  const key = (isDark ? bgColorDark || bgColor : bgColor) || 'cream';
   const preset = BG_COLOR_PRESETS.find((p) => p.key === key);
   if (preset) {
     return isDark ? preset.darkHex : preset.lightHex;
   }
   if (isHexColor(key)) {
-    return isDark ? darkenHexForDarkMode(key) : normalizeHex(key);
+    return isDark ? adaptHexForDarkMode(key) : adaptHexForLightMode(key);
   }
-  return isDark ? '#1D1714' : '#FCF5E8';
+  return isDark ? '#1A1411' : '#FCF5E8';
 }
 
-export function getBgColorRawHexForPicker(bgColor: string | undefined): string {
-  const key = bgColor || 'cream';
-  const preset = BG_COLOR_PRESETS.find((p) => p.key === key);
-  if (preset) return preset.lightHex;
-  if (isHexColor(key)) return normalizeHex(key);
-  return '#FCF5E8';
+export function getBgColorRawHexForPicker(
+  bgColor: string | undefined,
+  isDark = false,
+  bgColorDark?: string,
+): string {
+  return resolveBgColorHex(bgColor, isDark, bgColorDark);
+}
+
+export interface PhotoWallpaperVisuals {
+  imgFilter: string;
+  imgTransform: string;
+  scrimBackground: string;
+}
+
+/**
+ * 参考 iOS「深色外观调暗壁纸」与系统毛玻璃设计：
+ * - 深色模式开启自动压暗时，先光学降亮与柔和降饱和，再叠多段暗角渐变遮罩，避免高光刺眼与文字模糊
+ * - 浅色模式叠加柔和奶油渐变薄纱，保持整体明快通透
+ */
+export function buildPhotoWallpaperVisuals(params: {
+  isDark: boolean;
+  overlay: number;
+  blurPx: number;
+  darkAutoDim: boolean;
+}): PhotoWallpaperVisuals {
+  const { isDark, blurPx, darkAutoDim } = params;
+  const clampedOverlay = Math.min(0.92, Math.max(0.3, params.overlay));
+  const safeBlur = Math.min(16, Math.max(0, Math.round(blurPx)));
+  const blurFilter = safeBlur > 0 ? ` blur(${safeBlur}px)` : '';
+  const imgTransform = safeBlur > 0 ? 'scale(1.06)' : 'scale(1)';
+
+  if (isDark) {
+    if (darkAutoDim) {
+      const centerAlpha = Math.max(
+        0.56,
+        Math.min(0.9, 0.34 + clampedOverlay * 0.58),
+      );
+      const topAlpha = Math.min(0.94, centerAlpha + 0.14);
+      const bottomAlpha = Math.min(0.95, centerAlpha + 0.16);
+      return {
+        imgFilter: `brightness(0.42) contrast(1.06) saturate(0.76)${blurFilter}`,
+        imgTransform,
+        scrimBackground: `linear-gradient(180deg, rgba(14, 11, 10, ${topAlpha.toFixed(2)}) 0%, rgba(18, 14, 12, ${centerAlpha.toFixed(2)}) 26%, rgba(18, 14, 12, ${centerAlpha.toFixed(2)}) 74%, rgba(12, 9, 8, ${bottomAlpha.toFixed(2)}) 100%)`,
+      };
+    }
+    const centerAlpha = Math.max(0.42, clampedOverlay);
+    const topAlpha = Math.min(0.92, centerAlpha + 0.12);
+    const bottomAlpha = Math.min(0.94, centerAlpha + 0.14);
+    return {
+      imgFilter: `brightness(0.74) saturate(0.88)${blurFilter}`,
+      imgTransform,
+      scrimBackground: `linear-gradient(180deg, rgba(14, 11, 10, ${topAlpha.toFixed(2)}) 0%, rgba(18, 14, 12, ${centerAlpha.toFixed(2)}) 26%, rgba(18, 14, 12, ${centerAlpha.toFixed(2)}) 74%, rgba(12, 9, 8, ${bottomAlpha.toFixed(2)}) 100%)`,
+    };
+  }
+
+  const topAlpha = Math.min(0.95, clampedOverlay + 0.08);
+  const bottomAlpha = Math.min(0.96, clampedOverlay + 0.1);
+  return {
+    imgFilter: safeBlur > 0 ? `blur(${safeBlur}px)` : 'none',
+    imgTransform,
+    scrimBackground: `linear-gradient(180deg, rgba(252, 245, 232, ${topAlpha.toFixed(2)}) 0%, rgba(252, 245, 232, ${clampedOverlay.toFixed(2)}) 26%, rgba(252, 245, 232, ${clampedOverlay.toFixed(2)}) 76%, rgba(252, 245, 232, ${bottomAlpha.toFixed(2)}) 100%)`,
+  };
 }
 
 function encodeSvgDataUrl(svg: string): string {
@@ -79,12 +210,12 @@ export function buildBgPatternDataUrl(
   pattern: BgPatternKey,
   isDark: boolean,
 ): { image: string; size: string } {
-  const stroke = isDark ? 'rgba(240,218,194,0.13)' : 'rgba(116,84,58,0.14)';
-  const fillSoft = isDark ? 'rgba(240,218,194,0.08)' : 'rgba(210,164,126,0.11)';
-  const cheek = isDark ? 'rgba(255,164,149,0.16)' : 'rgba(255,146,130,0.20)';
+  const stroke = isDark ? 'rgba(244,224,200,0.16)' : 'rgba(116,84,58,0.14)';
+  const fillSoft = isDark ? 'rgba(244,224,200,0.055)' : 'rgba(210,164,126,0.11)';
+  const cheek = isDark ? 'rgba(255,162,148,0.22)' : 'rgba(255,146,130,0.20)';
 
   if (pattern === 'dots') {
-    const dot = isDark ? 'rgba(232,207,180,0.12)' : 'rgba(112,82,58,0.13)';
+    const dot = isDark ? 'rgba(240,218,194,0.14)' : 'rgba(112,82,58,0.13)';
     return {
       image: `radial-gradient(${dot} 1.3px, transparent 1.3px)`,
       size: '20px 20px',
@@ -92,7 +223,7 @@ export function buildBgPatternDataUrl(
   }
 
   if (pattern === 'grid') {
-    const line = isDark ? 'rgba(232,207,180,0.08)' : 'rgba(138,105,78,0.095)';
+    const line = isDark ? 'rgba(240,218,194,0.09)' : 'rgba(138,105,78,0.095)';
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
       <path d="M24 0H0V24" fill="none" stroke="${line}" stroke-width="1"/>
     </svg>`;
@@ -100,7 +231,6 @@ export function buildBgPatternDataUrl(
   }
 
   if (pattern === 'cats') {
-    // 两只斜向错落的手绘小猫头，带小尖耳、豆豆眼、w小嘴与胡须
     const catHead = (x: number, y: number, rot: number) =>
       `<g transform="translate(${x} ${y}) rotate(${rot})">
         <path d="M-11 -4 L-12 -13 L-4 -8 Q0 -9.5 4 -8 L12 -13 L11 -4 C14.5 1 13.5 9.5 0 10.5 C-13.5 9.5 -14.5 1 -11 -4 Z"
@@ -165,6 +295,8 @@ export function getBgSummaryLabel(
   bgMode: BgMode | undefined,
   bgColor: string | undefined,
   bgPattern: BgPatternKey | undefined,
+  isDark = false,
+  bgColorDark?: string,
 ): string {
   const mode = bgMode ?? 'solid';
   if (mode === 'image') return '自定义照片';
@@ -172,6 +304,8 @@ export function getBgSummaryLabel(
     const p = BG_PATTERN_PRESETS.find((x) => x.key === (bgPattern ?? 'cats'));
     return p ? p.label : '可爱图案';
   }
-  const c = BG_COLOR_PRESETS.find((x) => x.key === (bgColor ?? 'cream'));
-  return c ? `纯色 · ${c.label}` : '纯色 · 自定义';
+  const activeKey = (isDark ? bgColorDark || bgColor : bgColor) || 'cream';
+  const c = BG_COLOR_PRESETS.find((x) => x.key === activeKey);
+  if (c) return `纯色 · ${isDark ? c.darkLabel : c.label}`;
+  return '纯色 · 自定义';
 }

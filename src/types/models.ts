@@ -277,9 +277,12 @@ export interface AppSettings {
   themeMode?: ThemeMode;
   bgMode?: BgMode;
   bgColor?: string;
+  bgColorDark?: string;
   bgPattern?: BgPatternKey;
   bgImageMediaId?: string;
   bgImageOverlay?: number;
+  bgImageBlur?: number;
+  bgImageDarkDim?: boolean;
   stickerStyle?: StickerStyle;
   fontFamily?: FontFamilyMode;
   fontScale?: FontScaleMode;

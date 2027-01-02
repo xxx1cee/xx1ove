@@ -645,8 +645,11 @@ export function EventsPage({
                     </span>
                     <span className="text-[11px] font-extrabold text-[#8A6142]">年</span>
                   </div>
-                  <WavyRule color="#DEC7AE" className="h-[10px] flex-1" />
-                  <span className="shrink-0 text-[11.5px] font-extrabold text-[#A87A56]">
+                  <WavyRule
+                    color={isDark ? '#5A473B' : '#DEC7AE'}
+                    className="h-[10px] flex-1"
+                  />
+                  <span className="canvas-pill-label shrink-0 text-[11.5px] font-extrabold text-[#A87A56]">
                     {yearGroup.totalCount} 篇
                   </span>
                 </div>
@@ -663,18 +666,14 @@ export function EventsPage({
                     >
                       {/* 月份波浪分隔头 */}
                       <div className="mb-4 flex items-center gap-2.5 px-1">
-                        <span
-                          className="text-[14.5px] font-black text-[#4B362A]"
-                          style={{
-                            background:
-                              'linear-gradient(transparent 58%, rgba(255, 211, 182, 0.85) 58%)',
-                            padding: '0 6px 1px',
-                          }}
-                        >
+                        <span className="month-highlight-label text-[14.5px] font-black">
                           {group.month}月
                         </span>
-                        <WavyRule color="#E8D8C6" className="h-[8px] flex-1" />
-                        <span className="text-[11px] font-bold text-[#9A8170]">
+                        <WavyRule
+                          color={isDark ? '#4B3C32' : '#E8D8C6'}
+                          className="h-[8px] flex-1"
+                        />
+                        <span className="canvas-pill-label text-[11px] font-bold text-[#9A8170]">
                           {group.events.length} 篇
                         </span>
                       </div>

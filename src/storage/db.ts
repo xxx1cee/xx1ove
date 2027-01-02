@@ -305,8 +305,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   themeMode: 'light',
   bgMode: 'solid',
   bgColor: 'cream',
+  bgColorDark: undefined,
   bgPattern: 'cats',
   bgImageOverlay: 0.72,
+  bgImageBlur: 2,
+  bgImageDarkDim: true,
   stickerStyle: 'washi',
   fontFamily: 'system',
   fontScale: 'md',
@@ -442,11 +445,24 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
       ? raw.bgColor.trim()
       : 'cream';
 
+  const validBgColorDark =
+    typeof raw.bgColorDark === 'string' && raw.bgColorDark.trim().length > 0
+      ? raw.bgColorDark.trim()
+      : undefined;
+
   const validBgImageOverlay =
     typeof raw.bgImageOverlay === 'number' &&
     Number.isFinite(raw.bgImageOverlay)
       ? Math.min(0.92, Math.max(0.3, raw.bgImageOverlay))
       : 0.72;
+
+  const validBgImageBlur =
+    typeof raw.bgImageBlur === 'number' && Number.isFinite(raw.bgImageBlur)
+      ? Math.min(16, Math.max(0, Math.round(raw.bgImageBlur)))
+      : 2;
+
+  const validBgImageDarkDim =
+    typeof raw.bgImageDarkDim === 'boolean' ? raw.bgImageDarkDim : true;
 
   const validStickerStyle: StickerStyle =
     raw.stickerStyle === 'minimal' ||
@@ -495,9 +511,12 @@ export function normalizeSettings(raw?: Partial<AppSettings> | null): AppSetting
     themeMode: validThemeMode,
     bgMode: validBgMode,
     bgColor: validBgColor,
+    bgColorDark: validBgColorDark,
     bgPattern: validBgPattern,
     bgImageMediaId: raw.bgImageMediaId || undefined,
     bgImageOverlay: validBgImageOverlay,
+    bgImageBlur: validBgImageBlur,
+    bgImageDarkDim: validBgImageDarkDim,
     stickerStyle: validStickerStyle,
     fontFamily: validFontFamily,
     fontScale: validFontScale,
